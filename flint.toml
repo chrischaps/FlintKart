@@ -25,3 +25,7 @@ input = "config/input.toml"
 # procgen is left out (`flint package used` finds none), and with it
 # flint-procgen and flint-wooze. The F3/F4 panels (debug-hud) stay.
 procgen = false
+# Every kart is a vehicle: a physics body on raycast wheels, stepped at the
+# fixed rate (Flint ADR 0140). kart_controller.rhai keeps the drift, items,
+# slipstream and surface on top.
+vehicle = "*"

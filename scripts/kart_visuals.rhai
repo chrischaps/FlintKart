@@ -2,14 +2,12 @@
 //
 // Reads kart_visual_state, kart_state, drift_state and item_holder from the
 // target kart:
-//   - Wheel rolling (X rotation) and steering (Y rotation, front only)
 //   - Brake/reverse light color changes
 //   - Shield tint
 //   - Driver: body lean, racer colours on the helmet and suit, and a head on
 //     springs that turns into corners and wobbles on knocks (kart_bump,
 //     wall_hit, kart_landed); Wild's propeller topper spins with speed
-//   - Suspension: keeps the wheels on the ground while the body (the kart
-//     root, which kart_controller rolls, pitches and squashes) moves on them
+//   - The wheels are the vehicle package's: it poses them on their springs
 //
 // Particles (smoke, sparks, flames, item bursts) live in kart_fx.rhai.
 //
@@ -52,9 +50,6 @@ let was_finished = false;
 // Events for this kart, queued by on_event and handled in on_update
 let head_events = [];
 
-// Wheel rest positions (local to the kart body), read once in on_init
-let wheel_rest = [];
-
 let prev_shield_on = false;
 // The kart's own "paint" override from before the shield came up (an AI
 // racer's colour), or () when it shows the model's paint.
@@ -89,14 +84,6 @@ fn on_init() {
         let cb = get_field(kart_id, "racer_info", "color_b");
         if driver_head >= 0 { set_material_override(driver_head, "helmet", cr, cg, cb, 1.0); }
         if driver >= 0 { set_material_override(driver, "suit_accent", cr, cg, cb, 1.0); }
-    }
-
-    // Remember where each wheel sits at rest: [id, x, y, z] per wheel
-    for w in [wheel_fl, wheel_fr, wheel_rl, wheel_rr] {
-        if w >= 0 {
-            let p = get_position(w);
-            wheel_rest.push([w, p["x"], p["y"], p["z"]]);
-        }
     }
 }
 
@@ -149,39 +136,10 @@ fn on_update() {
     if body_squash == () { body_squash = 0.0; }
 
     // ── Wheels ──
-    // The wheels ride on the body, so they would tilt and lift with it.
-    // Undo that: each wheel slides along the body's up axis by however much
-    // the roll and pitch raised its corner, and by what the squash took off
-    // its radius, so the tyres stay on the road while the body leans and
-    // sits down over them. Each also turns back by the body's roll so it
-    // stays upright.
-    let steer_angle = -steering * 25.0;
-    let sr = sin(deg_to_rad(body_roll));
-    let sp = sin(deg_to_rad(body_pitch));
-    let sy = 1.0 - body_squash * 0.14; // matches kart_controller's scale
-    let wheel_r = 0.275;
-
-    for wr in wheel_rest {
-        let w = wr[0];
-        let wx = wr[1];
-        let wy = wr[2];
-        let wz = wr[3];
-        let y = wheel_r + (wy - wheel_r) / sy + wx * sr + wz * sp;
-        set_position(w, wx, y, wz);
-    }
-
-    if wheel_fl >= 0 {
-        set_rotation(wheel_fl, spin, steer_angle, body_roll);
-    }
-    if wheel_fr >= 0 {
-        set_rotation(wheel_fr, spin, steer_angle, body_roll);
-    }
-    if wheel_rl >= 0 {
-        set_rotation(wheel_rl, spin, 0.0, body_roll);
-    }
-    if wheel_rr >= 0 {
-        set_rotation(wheel_rr, spin, 0.0, body_roll);
-    }
+    // The vehicle package poses them: each rides its spring, turns with
+    // the steering and rolls with the road. The body (the kart's "body"
+    // child, which kart_controller rolls, pitches and squashes) leans over
+    // them without moving them.
 
     // ── Shield Tint (pulsing green on the kart's paint when shield active) ──
     // Only the body's "paint" material is tinted, so bumpers, rims and tyres

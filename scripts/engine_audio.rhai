@@ -102,7 +102,7 @@ fn on_update() {
     // ── Read kart state ──
     let speed = get_field(kart, "kart_state", "speed");
     let grounded = get_field(kart, "kart_state", "grounded");
-    let max_speed = get_field(kart, "kart_physics", "max_speed");
+    let max_speed = get_field(kart, "vehicle", "top_speed");
     let steering = get_field(kart, "kart_visual_state", "steering");
     let braking = get_field(kart, "kart_visual_state", "braking");
     let throttle = get_field(kart, "kart_visual_state", "throttle");

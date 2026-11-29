@@ -540,11 +540,12 @@ fn apply_hit(kart_id) {
     // Drop held item
     set_field(kart_id, "item_holder", "held_item", "none");
 
-    // Launch upward and kill speed
-    set_field(kart_id, "kart_state", "speed", 0.0);
-    set_field(kart_id, "kart_state", "velocity_x", 0.0);
-    set_field(kart_id, "kart_state", "velocity_y", 3.0);
-    set_field(kart_id, "kart_state", "velocity_z", 0.0);
+    // Launch upward and kill speed: a push in the kart's frame (x right,
+    // y up, z forward) that the vehicle package's next step applies
+    let push = get_field(kart_id, "vehicle_input", "push");
+    let fwd = get_field(kart_id, "vehicle_state", "speed");
+    let side = get_field(kart_id, "vehicle_state", "lateral_speed");
+    set_field(kart_id, "vehicle_input", "push", [push[0] - side, push[1] + 3.0, push[2] - fwd]);
 
     // Cancel any drift
     if has_component(kart_id, "drift_state") {

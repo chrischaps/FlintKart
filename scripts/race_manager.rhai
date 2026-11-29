@@ -587,13 +587,11 @@ fn restart_race(me, start_grid) {
             start_yaw = slot[3];
         }
 
-        set_position(kid, start_x, start_y, start_z);
-        set_rotation(kid, 0.0, start_yaw, 0.0);
+        // The kart is a physics body: the vehicle package puts it there,
+        // at rest, at the next step
+        vehicle_place(kid, start_x, start_y, start_z, start_yaw);
 
         set_field(kid, "kart_state", "speed", 0.0);
-        set_field(kid, "kart_state", "velocity_x", 0.0);
-        set_field(kid, "kart_state", "velocity_y", 0.0);
-        set_field(kid, "kart_state", "velocity_z", 0.0);
         set_field(kid, "kart_state", "yaw", start_yaw);
         set_field(kid, "kart_state", "grounded", false);
         set_field(kid, "kart_state", "input_enabled", false);

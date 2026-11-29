@@ -86,7 +86,7 @@ fn on_update() {
             let speed = abs(get_field(k, "kart_state", "speed"));
             let grounded = get_field(k, "kart_state", "grounded");
             let vy = get_field(k, "kart_state", "velocity_y");
-            let max_speed = get_field(k, "kart_physics", "max_speed");
+            let max_speed = get_field(k, "vehicle", "top_speed");
 
             if !(key in prev_speed) {
                 prev_speed[key] = speed;

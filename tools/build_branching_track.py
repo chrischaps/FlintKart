@@ -564,10 +564,13 @@ def generate_scene(track_data, track_name, track_name_slug, nodes, segments,
         lines.append(f'template = "kart"')
         lines.append(f'prefix = "{pfx}"')
         lines.extend(slot_lines(pfx, k + 1, ai["pos"]))
-        lines.append(f'[prefabs.{pfx}.overrides.kart.kart_physics]')
-        lines.append(f'max_speed = {fmt_float(ai["max_speed"], 1)}')
+        # The drive is the vehicle package's (FlintKart #71), and an AI
+        # kart's comes from ai_driver.rhai, not the bindings
+        lines.append(f'[prefabs.{pfx}.overrides.kart.vehicle]')
+        lines.append(f'driver = "script"')
+        lines.append(f'top_speed = {fmt_float(ai["max_speed"], 1)}')
         if ai["accel"] is not None:
-            lines.append(f'acceleration = {fmt_float(ai["accel"], 1)}')
+            lines.append(f'accel = {fmt_float(ai["accel"], 1)}')
         lines.append(f'[prefabs.{pfx}.overrides.kart.race_position]')
         lines.append(f'position = {ai["race_pos"]}')
         lines.append(f'[prefabs.{pfx}.overrides.kart.ai_input]')
