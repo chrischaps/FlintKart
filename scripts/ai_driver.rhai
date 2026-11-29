@@ -217,9 +217,9 @@ fn on_update() {
             grace_over = grace == () || grace <= 0.0;
         }
         if race_state != "racing" && !player_done {
-            set_field(kart_id, "ai_input", "throttle", 0.0);
-            set_field(kart_id, "ai_input", "steering", 0.0);
-            set_field(kart_id, "ai_input", "brake", 0.0);
+            set_field(kart_id, "vehicle_input", "throttle", 0.0);
+            set_field(kart_id, "vehicle_input", "steer", 0.0);
+            set_field(kart_id, "vehicle_input", "brake", 0.0);
             set_field(kart_id, "ai_input", "drift", false);
             mode = "drive";
             slow_timer = 0.0;
@@ -259,10 +259,10 @@ fn on_update() {
     let wall_contact = get_field(kart_id, "kart_state", "wall_contact");
     let draft = get_field(kart_id, "kart_state", "draft");
     if draft == () { draft = 0.0; }
-    let max_speed = get_field(kart_id, "kart_physics", "max_speed");
-    let turn_low = get_field(kart_id, "kart_physics", "turn_rate_low");
-    let turn_high = get_field(kart_id, "kart_physics", "turn_rate_high");
-    let brake_decel = get_field(kart_id, "kart_physics", "brake_decel");
+    let max_speed = get_field(kart_id, "vehicle", "top_speed");
+    let turn_low = get_field(kart_id, "vehicle", "turn_rate_low");
+    let turn_high = get_field(kart_id, "vehicle", "turn_rate_high");
+    let brake_decel = get_field(kart_id, "vehicle", "brake");
     let draft_speed = get_field(kart_id, "kart_physics", "draft_speed");
     if draft_speed == () { draft_speed = 0.0; }
     let speed_ratio = clamp(abs(speed) / max_speed, 0.0, 1.0);
@@ -425,9 +425,9 @@ fn on_update() {
 
     // Airborne over a gap: hold the heading and keep the foot down
     if spline_point_attr(seg, "gap_after", seg_t) == true {
-        set_field(kart_id, "ai_input", "throttle", 1.0);
-        set_field(kart_id, "ai_input", "steering", smoothed_steering * 0.3);
-        set_field(kart_id, "ai_input", "brake", 0.0);
+        set_field(kart_id, "vehicle_input", "throttle", 1.0);
+        set_field(kart_id, "vehicle_input", "steer", smoothed_steering * 0.3);
+        set_field(kart_id, "vehicle_input", "brake", 0.0);
         set_field(kart_id, "ai_input", "drift", false);
         return;
     }
@@ -879,9 +879,9 @@ fn on_update() {
     }
 
     // Write virtual input to kart
-    set_field(kart_id, "ai_input", "throttle", throttle);
-    set_field(kart_id, "ai_input", "steering", steering);
-    set_field(kart_id, "ai_input", "brake", brake);
+    set_field(kart_id, "vehicle_input", "throttle", throttle);
+    set_field(kart_id, "vehicle_input", "steer", steering);
+    set_field(kart_id, "vehicle_input", "brake", brake);
     set_field(kart_id, "ai_input", "drift", drift_input);
     set_field(kart_id, "ai_input", "use_item", use_item);
 }

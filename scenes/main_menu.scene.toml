@@ -67,6 +67,19 @@ position = [0, 0.24, 0]
 rotation = [0, -30, 0]
 [prefabs.display.overrides.kart.kart_state]
 input_enabled = false
+# menu.rhai moves the title kart, so it is no physics body: kinematic, the
+# vehicle package leaves it alone, and its wheels sit where the model has
+# them rather than where their springs hang from
+[prefabs.display.overrides.kart.rigidbody]
+body_type = "kinematic"
+[prefabs.display.overrides.wheel_fl.transform]
+position = [-0.73, 0.1, -1.0]
+[prefabs.display.overrides.wheel_fr.transform]
+position = [0.73, 0.1, -1.0]
+[prefabs.display.overrides.wheel_rl.transform]
+position = [-0.73, 0.1, 0.85]
+[prefabs.display.overrides.wheel_rr.transform]
+position = [0.73, 0.1, 0.85]
 # Disable gameplay scripts — menu.rhai handles all animation
 [prefabs.display.overrides.kart.script]
 source = ""

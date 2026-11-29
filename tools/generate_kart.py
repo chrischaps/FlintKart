@@ -28,6 +28,7 @@ so it is only regenerated when asked for by name. The driver and the racers'
 helmets come from tools/generate_driver.py, which borrows the builders here.
 """
 
+import math
 import os
 import sys
 
@@ -400,10 +401,44 @@ def generate_kart_light():
     print(f"  -> {path}")
 
 
+def generate_kart_collider():
+    """The chassis' collision shape (the root's `collider.model`, never drawn):
+    a stadium prism, flat-sided and round-ended in plan, over the tyres.
+
+    Flat vertical sides so a kart rear-ending another can't ride up it (a
+    capsule's round section was a ramp); round ends so it turns against a
+    wall where a box flush on it would have to back off first; nose to tail
+    over the hubs (z -1.1 to 0.95, 0.85 m either side), where the wheels'
+    rays start, so no ray stands on a wall, and no longer: the arcade kart's
+    walls were a 0.9 m circle, its nose overhung them, and a chassis out to
+    the tyres' edges clipped the apex walls of Mountain Switchback's
+    hairpins (Flint #1630). In the root's frame, which rides 0.175 m over the
+    road: from 0.3 to 0.9 m up (0.475 m over the road), clear of it as the
+    body rolls and where a climb steepens under the nose: lower, the chassis
+    struck the road at Mountain Switchback's grade changes (Flint #1630).
+    Physics makes it convex (a dynamic body's mesh always is)."""
+    r, front, back = 0.85, -1.1 + 0.85, 0.95 - 0.85
+    y0, y1 = 0.3, 0.9
+    pts = []
+    for i in range(13):
+        a = math.pi * i / 12.0
+        # The nose's half circle (-Z) and the tail's (+Z)
+        pts.append((r * math.cos(a), front - r * math.sin(a)))
+        pts.append((r * math.cos(a), back + r * math.sin(a)))
+    verts = [(x, y, z) for x, z in pts for y in (y0, y1)]
+    mesh = trimesh.convex.convex_hull(np.array(verts))
+    scene = trimesh.Scene()
+    scene.add_geometry(mesh, node_name="collider")
+    path = os.path.join(OUT_DIR, "kart_collider.glb")
+    scene.export(path, file_type="glb")
+    print(f"  -> {path} ({len(mesh.faces)} triangles)")
+
+
 GENERATORS = {
     "body": generate_kart_body,
     "wheel": generate_kart_wheel,
     "light": generate_kart_light,
+    "collider": generate_kart_collider,
 }
 
 

@@ -360,7 +360,7 @@ fn on_draw_ui() {
     }
 
     let speed = get_field(kart_id, "kart_state", "speed");
-    let max_speed = get_field(kart_id, "kart_physics", "max_speed");
+    let max_speed = get_field(kart_id, "vehicle", "top_speed");
     let abs_speed = abs(speed);
     let speed_ratio = kit::clamp01(abs_speed / max_speed);
 

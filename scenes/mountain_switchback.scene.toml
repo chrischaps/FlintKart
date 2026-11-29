@@ -83,9 +83,10 @@ template = "kart"
 prefix = "ai1"
 [prefabs.ai1.overrides.kart.transform]
 position = [1.5, 1.0, 5]
-[prefabs.ai1.overrides.kart.kart_physics]
-max_speed = 33.0
-acceleration = 16.5
+[prefabs.ai1.overrides.kart.vehicle]
+driver = "script"
+top_speed = 33.0
+accel = 16.5
 [prefabs.ai1.overrides.kart.race_position]
 position = 2
 [prefabs.ai1.overrides.kart.ai_input]
@@ -106,9 +107,10 @@ template = "kart"
 prefix = "ai2"
 [prefabs.ai2.overrides.kart.transform]
 position = [-1.5, 1.0, 10]
-[prefabs.ai2.overrides.kart.kart_physics]
-max_speed = 31.5
-acceleration = 15.5
+[prefabs.ai2.overrides.kart.vehicle]
+driver = "script"
+top_speed = 31.5
+accel = 15.5
 [prefabs.ai2.overrides.kart.race_position]
 position = 3
 [prefabs.ai2.overrides.kart.ai_input]
@@ -129,8 +131,9 @@ template = "kart"
 prefix = "ai3"
 [prefabs.ai3.overrides.kart.transform]
 position = [1.5, 1.0, 10]
-[prefabs.ai3.overrides.kart.kart_physics]
-max_speed = 31.0
+[prefabs.ai3.overrides.kart.vehicle]
+driver = "script"
+top_speed = 31.0
 [prefabs.ai3.overrides.kart.race_position]
 position = 4
 [prefabs.ai3.overrides.kart.ai_input]
@@ -153,9 +156,10 @@ template = "kart"
 prefix = "ai4"
 [prefabs.ai4.overrides.kart.transform]
 position = [-1.5, 1.0, 15]
-[prefabs.ai4.overrides.kart.kart_physics]
-max_speed = 32.5
-acceleration = 16.0
+[prefabs.ai4.overrides.kart.vehicle]
+driver = "script"
+top_speed = 32.5
+accel = 16.0
 [prefabs.ai4.overrides.kart.race_position]
 position = 5
 [prefabs.ai4.overrides.kart.ai_input]
@@ -178,9 +182,10 @@ template = "kart"
 prefix = "ai5"
 [prefabs.ai5.overrides.kart.transform]
 position = [1.5, 1.0, 15]
-[prefabs.ai5.overrides.kart.kart_physics]
-max_speed = 34.0
-acceleration = 17.0
+[prefabs.ai5.overrides.kart.vehicle]
+driver = "script"
+top_speed = 34.0
+accel = 17.0
 [prefabs.ai5.overrides.kart.race_position]
 position = 6
 [prefabs.ai5.overrides.kart.ai_input]

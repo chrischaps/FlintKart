@@ -102,7 +102,7 @@ fn on_update() {
         kart = get_entity(kart_name);
         if kart < 0 { return; }
         is_player = kart_name == "player_kart" || !has_component(kart, "ai_input");
-        let ms = get_field(kart, "kart_physics", "max_speed");
+        let ms = get_field(kart, "vehicle", "top_speed");
         if ms != () { max_speed = ms; }
         let p0 = get_position(kart);
         last_x = p0["x"];

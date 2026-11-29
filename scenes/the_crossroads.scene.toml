@@ -86,9 +86,10 @@ position = [5.01, 1.00, 2.58]
 rotation = [0, 53.40, 0]
 [prefabs.ai1.overrides.kart.kart_state]
 yaw = 53.40
-[prefabs.ai1.overrides.kart.kart_physics]
-max_speed = 33.0
-acceleration = 16.5
+[prefabs.ai1.overrides.kart.vehicle]
+driver = "script"
+top_speed = 33.0
+accel = 16.5
 [prefabs.ai1.overrides.kart.race_position]
 position = 2
 [prefabs.ai1.overrides.kart.ai_input]
@@ -112,9 +113,10 @@ position = [7.39, 1.00, 7.70]
 rotation = [0, 60.05, 0]
 [prefabs.ai2.overrides.kart.kart_state]
 yaw = 60.05
-[prefabs.ai2.overrides.kart.kart_physics]
-max_speed = 31.5
-acceleration = 15.5
+[prefabs.ai2.overrides.kart.vehicle]
+driver = "script"
+top_speed = 31.5
+accel = 15.5
 [prefabs.ai2.overrides.kart.race_position]
 position = 3
 [prefabs.ai2.overrides.kart.ai_input]
@@ -138,8 +140,9 @@ position = [8.88, 1.00, 5.10]
 rotation = [0, 60.05, 0]
 [prefabs.ai3.overrides.kart.kart_state]
 yaw = 60.05
-[prefabs.ai3.overrides.kart.kart_physics]
-max_speed = 31.0
+[prefabs.ai3.overrides.kart.vehicle]
+driver = "script"
+top_speed = 31.0
 [prefabs.ai3.overrides.kart.race_position]
 position = 4
 [prefabs.ai3.overrides.kart.ai_input]
@@ -165,9 +168,10 @@ position = [12.16, 1.00, 10.17]
 rotation = [0, 64.83, 0]
 [prefabs.ai4.overrides.kart.kart_state]
 yaw = 64.83
-[prefabs.ai4.overrides.kart.kart_physics]
-max_speed = 32.5
-acceleration = 16.0
+[prefabs.ai4.overrides.kart.vehicle]
+driver = "script"
+top_speed = 32.5
+accel = 16.0
 [prefabs.ai4.overrides.kart.race_position]
 position = 5
 [prefabs.ai4.overrides.kart.ai_input]
@@ -193,9 +197,10 @@ position = [13.44, 1.00, 7.45]
 rotation = [0, 64.83, 0]
 [prefabs.ai5.overrides.kart.kart_state]
 yaw = 64.83
-[prefabs.ai5.overrides.kart.kart_physics]
-max_speed = 34.0
-acceleration = 17.0
+[prefabs.ai5.overrides.kart.vehicle]
+driver = "script"
+top_speed = 34.0
+accel = 17.0
 [prefabs.ai5.overrides.kart.race_position]
 position = 6
 [prefabs.ai5.overrides.kart.ai_input]

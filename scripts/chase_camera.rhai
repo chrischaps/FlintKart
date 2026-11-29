@@ -344,7 +344,7 @@ fn on_update() {
 
     let yaw = get_field(kart_id, "kart_state", "yaw");
     let kart_speed = get_field(kart_id, "kart_state", "speed");
-    let max_speed = get_field(kart_id, "kart_physics", "max_speed");
+    let max_speed = get_field(kart_id, "vehicle", "top_speed");
 
     // Follow the direction of travel, not the body: in a drift the body
     // turns up to ~40 degrees off it, and a camera behind the body ends up

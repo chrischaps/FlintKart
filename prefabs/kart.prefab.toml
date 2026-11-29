@@ -1,5 +1,5 @@
 # ================================================================
-#  Kart Prefab — complete kart entity group (27 entities)
+#  Kart Prefab — complete kart entity group (28 entities)
 # ================================================================
 #
 #  Instantiated per-racer with prefix substitution.
@@ -14,7 +14,20 @@ name = "kart"
 description = "Complete racing kart with body, wheels, driver, lights, visuals, and audio"
 
 
-# ── Body (root entity for the kart hierarchy) ──
+# ── Root: the kart's physics body (the engine's vehicle package) ──
+#
+#  The root is a dynamic body on four raycast wheels (Flint ADR 0140). The
+#  package drives it once a fixed physics step from vehicle_input, which
+#  the player's bindings (driver = "player") or ai_driver.rhai (driver =
+#  "script") fill; kart_controller.rhai shapes the drive with its
+#  modifiers for drift, boost, items, slipstream and grass. Its origin
+#  rides 0.175 m over the road, with the hubs 0.1 m above it as the models
+#  are drawn, so the tyres stand on the road (the old ground ray put the
+#  origin on the road and sank them).
+#
+#  Tuning is read every step, so the inspector or the Vehicles panel (F3)
+#  retunes a running race. The game's own tuning (drift tiers, boosts,
+#  hop, slipstream, the body's spring) stays in kart_physics.
 
 [entities.kart]
 
@@ -22,18 +35,48 @@ description = "Complete racing kart with body, wheels, driver, lights, visuals, 
 position = [0, 0, 0]
 rotation = [0, 0, 0]
 
-[entities.kart.model]
-asset = "kart_body"
+# The kart's -20 m/s² of gravity, as Rapier's 9.81 times this
+[entities.kart.rigidbody]
+body_type = "dynamic"
+gravity_scale = 2.04
 
-[entities.kart.kart_physics]
-max_speed = 30.0
-acceleration = 15.0
-brake_decel = 25.0
+# The chassis, off the road: what meets walls and other karts. A stadium
+# prism over the hubs (models/kart_collider.glb, `python
+# tools/generate_kart.py collider`): flat sides, so a kart that rear-ends
+# another can't ride up it; round ends, so it turns against a wall where a
+# box flush on it would have to back off first (the arcade kart's walls
+# were circles); the wheels' rays start inside it, so none stands on a
+# wall. `size` is the box its inertia is taken from.
+[entities.kart.collider]
+shape = "convex"
+model = "kart_collider"
+size = [1.7, 0.6, 2.05]
+friction = 0.3
+restitution = 0.25
+
+[entities.kart.vehicle]
+top_speed = 30.0
+accel = 15.0
+brake = 25.0
 drag = 0.5
+overspeed_decay = 2.5
 turn_rate_low = 180.0
 turn_rate_high = 60.0
-gravity = -20.0
-ground_ray_length = 2.0
+min_turn_radius = 2.6
+steer_response = 7.0
+steer_curve = 1.35
+grip = 9.0
+# The hop and a jump steer, and cost no speed, as the arcade kart's did
+air_control = 1.0
+air_drag = 0.0
+center_of_mass = [0.0, 0.1, 0.0]
+driver = "player"
+
+[entities.kart.vehicle_input]
+
+[entities.kart.vehicle_state]
+
+[entities.kart.kart_physics]
 
 [entities.kart.kart_state]
 speed = 0.0
@@ -102,38 +145,64 @@ hop_timer = 0.0
 source = "kart_controller.rhai"
 
 
-# ── Wheels (children of kart) ──
+# ── Body (child of kart): the mesh, rolled, pitched and squashed ──
+#
+#  kart_controller.rhai springs it on the physics body's cornering,
+#  braking, landings and knocks. The driver and the tail lights ride it.
+
+[entities.body]
+parent = "kart"
+[entities.body.transform]
+position = [0, 0, 0]
+[entities.body.model]
+asset = "kart_body"
+
+
+# ── Wheels (children of kart): the vehicle package's raycast wheels ──
+#
+#  Each hangs its spring from its transform's position; the package poses
+#  it each frame (suspension, steering, roll): a spring settles 0.125 m
+#  into its 0.35 m, so at rest the hub sits at 0.1, a tyre's radius
+#  (0.275 m) over the road.
 
 [entities.wheel_fl]
 parent = "kart"
 [entities.wheel_fl.transform]
-position = [-0.73, 0.1, -1.0]
+position = [-0.73, 0.325, -1.0]
 [entities.wheel_fl.model]
 asset = "kart_wheel"
+[entities.wheel_fl.vehicle_wheel]
+steer = true
 
 [entities.wheel_fr]
 parent = "kart"
 [entities.wheel_fr.transform]
-position = [0.73, 0.1, -1.0]
+position = [0.73, 0.325, -1.0]
 [entities.wheel_fr.model]
 asset = "kart_wheel"
+[entities.wheel_fr.vehicle_wheel]
+steer = true
 
 [entities.wheel_rl]
 parent = "kart"
 [entities.wheel_rl.transform]
-position = [-0.73, 0.1, 0.85]
+position = [-0.73, 0.325, 0.85]
 [entities.wheel_rl.model]
 asset = "kart_wheel"
+[entities.wheel_rl.vehicle_wheel]
+drive = true
 
 [entities.wheel_rr]
 parent = "kart"
 [entities.wheel_rr.transform]
-position = [0.73, 0.1, 0.85]
+position = [0.73, 0.325, 0.85]
 [entities.wheel_rr.model]
 asset = "kart_wheel"
+[entities.wheel_rr.vehicle_wheel]
+drive = true
 
 
-# ── Driver (child of kart): body, head on the neck pivot, and a topper ──
+# ── Driver (child of the body): body, head on the neck pivot, and a topper ──
 #
 #  kart_visuals.rhai leans the body and turns, tilts and wobbles the head.
 #  Each racer swaps in their own helmet with a driver_head.model override
@@ -142,7 +211,7 @@ asset = "kart_wheel"
 #  it one (Wild's propeller); kart_visuals spins it with speed.
 
 [entities.driver]
-parent = "kart"
+parent = "body"
 [entities.driver.transform]
 position = [0.0, 0.32, 0.15]
 [entities.driver.model]
@@ -161,17 +230,17 @@ parent = "driver_head"
 position = [0.0, 0.425, 0.0]
 
 
-# ── Tail lights (children of kart) ──
+# ── Tail lights (children of the body) ──
 
 [entities.light_l]
-parent = "kart"
+parent = "body"
 [entities.light_l.transform]
 position = [-0.35, 0.22, 1.28]
 [entities.light_l.model]
 asset = "kart_light"
 
 [entities.light_r]
-parent = "kart"
+parent = "body"
 [entities.light_r.transform]
 position = [0.35, 0.22, 1.28]
 [entities.light_r.model]
