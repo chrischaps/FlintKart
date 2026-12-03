@@ -305,6 +305,15 @@ impl PlayerApp {
         // scene's styles in place of the last scene's (#742): the game's
         // kept, and a user style only another scene could see gone
         let scope = self.asset_scope();
+        // A style package the project's `[packages]` leaves out draws
+        // nothing (#1915): its style leaves the run's registry, and the
+        // package's left-out line says what the scene lost
+        if let Some(in_use) = self.schema_dirs.packages.as_ref() {
+            self.core.styles.leave_out_packages(|p| !in_use.is_on(p));
+        }
+        // and its looks leave the look search, so `set_look` or a scene's
+        // `look` naming one says whose it is (#2017)
+        crate::packages::leave_out_looks(Path::new(&self.core.scene_path), &self.schema_dirs);
         let binding =
             flint_render::SceneBinding::over(scope, &self.core.styles).with_environment(env);
         for message in binding.style_messages() {
@@ -658,6 +667,9 @@ impl PlayerApp {
             registry.set_packages(dirs.packages.clone());
         }
         self.schemas.set(registry, &dirs.dirs);
+        // A host hands the list over after the first scene's settings: a
+        // script's `set_look` from `on_init` on hears it (#2017)
+        crate::packages::leave_out_looks(Path::new(&self.core.scene_path), &dirs);
         self.schema_dirs = dirs;
     }
 
@@ -816,6 +828,9 @@ impl PlayerApp {
                     sample_count: self.launch.msaa_sample_count,
                     // The packages' render features (ADR 0141, #1736)
                     features: crate::packages::registry().render_features().make("player"),
+                    composer: crate::packages::registry()
+                        .render_features()
+                        .composer("player"),
                     ..Default::default()
                 },
             )
@@ -825,6 +840,10 @@ impl PlayerApp {
             tracing::info!(target: "player", "pass knobs: {}", knobs.describe());
             scene_renderer.set_pass_knobs(Some(knobs.clone()));
         }
+        // `--debug-mode` (#1770)
+        self.lay_debug_mode(&mut scene_renderer);
+        // A window presenting HDR tonemaps to the display's headroom (#1356)
+        scene_renderer.set_hdr_tone(render_context.hdr_tone());
 
         // Gamepad backend and the egui overlay
         load_report::timed(Stage::Hud, String::new, || {
@@ -1122,14 +1141,11 @@ impl PlayerApp {
         {
             Ok(path) => match flint_render::open_image(&path) {
                 Ok(img) => {
-                    let rgba = img.to_rgba8();
-                    let (w, h) = rgba.dimensions();
                     // Premultiplied in display values, as the HUD blends
-                    // (#958)
-                    let color_image = egui::ColorImage::from_rgba_unmultiplied(
-                        [w as usize, h as usize],
-                        rgba.as_raw(),
-                    );
+                    // (#958), and within egui's texture side (#1838)
+                    let max_side = self.hud.egui_ctx.input(|i| i.max_texture_side);
+                    let color_image =
+                        super::hud_render::sprite_image(name, img.to_rgba8(), max_side);
                     let tex_handle = self.hud.egui_ctx.load_texture(
                         name,
                         color_image,

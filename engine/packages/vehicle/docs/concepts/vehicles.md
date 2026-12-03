@@ -134,13 +134,13 @@ Most of a vehicle is in its components. The module adds what a component can't s
 
 | Function | Returns | Description |
 |---|---|---|
-| `vehicle_place(id: entity, x: num, y: num, z: num, yaw: num)` | — | Move a vehicle there, facing yaw degrees (0 faces -Z, positive left), at rest: a respawn or a restart, carried out by the next fixed step. |
+| `vehicle_place(id: entity, x: num, y: num, z: num, yaw: num)` | — | Move a vehicle there (its parent's space, as \``set_position`\`), facing yaw degrees (0 faces -Z, positive left), at rest: a respawn or a restart, carried out by this frame's first physics step. |
 | `vehicle_wheels(id: entity)` | `array`: one map a wheel, in the children's order; empty for an entity that isn't a vehicle | A vehicle's wheels, each a map of its entity, contact, ground (an id or -1), normal, compression (0 to 1), slip (degrees), steer and drive. |
 | `vehicle_ids()` | `array`: their ids, in id order | The scene's vehicles. |
 
 <!-- script-api:end -->
 
-`vehicle_place` is carried out by the next fixed step, which is the frame after the call: a package's script commands reach it after the steps ([#1648](https://github.com/chrischaps/Flint/issues/1648)). It sets the body's pose through Rapier itself, since a script's `set_position` on a dynamic body is overwritten by the step ([#1650](https://github.com/chrischaps/Flint/issues/1650)).
+`vehicle_place` is carried out by this frame's first fixed step: its command is taken before the steps ([#1648](https://github.com/chrischaps/Flint/issues/1648)). It is what a script could do itself: it writes the vehicle's transform (as `set_position` and `set_rotation_quat` do), which physics carries over to a dynamic body at the step ([#1650](https://github.com/chrischaps/Flint/issues/1650)), and zeroes its velocity and spin (`set_velocity`, `set_angular_velocity`). It also starts the vehicle's controller afresh: the wheels straight, and no acceleration read from the jump.
 
 ## The Vehicles Panel
 
@@ -162,7 +162,7 @@ flint playtest packages/vehicle/examples/test_track/test_track.scene.toml \
   --timeout 30
 ```
 
-`playtests/lap.input` is one lap on a pad: the left stick steers (`axis LeftStickX`), the triggers drive and brake (`pull`). `playtests/referee.rhai` fails the run when the kart leaves the track (a wheel's `ground` is the runoff around it), flips (its up more than 60 degrees from the world's) or doesn't take the hairpin, the back straight and the closing turn in order and cross the line within 20 s. At the line it logs `lap_time`, `top_speed`, `longest_airtime`, `slowest_on_sand`, `least_up` and `widest_off_centre` and passes. Pass `--timeout`: a playtest with neither it nor `--exit-after` passes at 10 s, before the lap ends.
+`playtests/lap.input` is one lap on a pad: the left stick steers (`axis LeftStickX`), the triggers drive and brake (`pull`). `playtests/referee.rhai` fails the run when the kart leaves the track (a wheel's `ground` is the runoff around it), flips (its up more than 60 degrees from the world's) or doesn't take the hairpin, the back straight and the closing turn in order and cross the line within 20 s. At the line it logs `lap_time`, `top_speed`, `longest_airtime`, `slowest_on_sand`, `least_up` and `widest_off_centre` and passes. Pass `--timeout`: the lap takes about 12 s, and since the referee calls `test_pass()`, a playtest with neither `--timeout` nor `--exit-after` fails at the default 10 s, naming the referee as the script whose verdict it waited for.
 
 CI's headless job plays the lap at 1/60, 1/30 and 1/144 s frames (`playtests/lap_check.py`) and fails on any failed run or on laps more than 0.1 s apart, ADR 0140's tolerance. Measured when it was recorded again for #1762 (the chassis collider no longer adds its 1.2 kg to `vehicle.mass`): 12.050, 12.061 and 12.056 s, the kart at most 0.83 m off the centre line of a 7 m road and 0.65 s in the air off the ramp.
 

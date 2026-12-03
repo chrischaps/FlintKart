@@ -5,10 +5,10 @@
 //! computing bone matrices for GPU skinning.
 
 use crate::node_clip::NodeClip;
-use crate::skeletal_clip::{JointProperty, JointTrack};
-use crate::skeletal_sampler::sample_joint_track;
+use crate::skeletal_clip::JointSample;
 use flint_animation::animator::{self, Animator};
-use flint_animation::playback_state::ClipPlaybackState;
+use flint_animation::playback_state::{Advanced, ClipPlaybackState};
+use flint_animation::ClipNews;
 use flint_core::components as comp;
 use flint_core::EntityId;
 use flint_ecs::FlintWorld;
@@ -120,8 +120,9 @@ impl NodeSync {
         self.clips.get(clip_name).map(|c| c.duration)
     }
 
-    /// Advance all node animation playbacks and write transforms to child entities.
-    pub fn advance_and_apply(&mut self, world: &mut FlintWorld, dt: f64) {
+    /// Advance all node animation playbacks and write transforms to child
+    /// entities, telling `news` each one-shot that reached its end (#1685).
+    pub fn advance_and_apply(&mut self, world: &mut FlintWorld, dt: f64, news: &mut ClipNews) {
         let entity_ids: Vec<EntityId> = self.states.keys().copied().collect();
 
         for entity_id in entity_ids {
@@ -133,7 +134,9 @@ impl NodeSync {
                 continue;
             };
 
-            state.advance_time(clip.duration, dt);
+            if state.advance_time(clip.duration, dt) == Advanced::Finished {
+                news.ended(entity_id, &clip.name);
+            }
             // A one-shot's end, an autoplay's start: say so, or the next
             // sync reads the animator's stale `playing` as a script's.
             if let Some(mut components) = world.get_components_mut(entity_id) {
@@ -146,18 +149,8 @@ impl NodeSync {
                     continue;
                 };
 
-                // Convert NodeTrack to JointTrack for sampling (reuse existing sampler)
-                let joint_track = JointTrack {
-                    joint_index: 0, // unused for sampling
-                    property: track.property.clone(),
-                    interpolation: track.interpolation.clone(),
-                    keyframes: track.keyframes.clone(),
-                };
-
-                let value = sample_joint_track(&joint_track, state.time);
-
                 // Write to child entity's transform
-                apply_sampled_value(world, child_entity_id, &track.property, &value);
+                apply_sampled_value(world, child_entity_id, track.curve.sample(state.time));
             }
         }
     }
@@ -167,55 +160,13 @@ impl NodeSync {
 ///
 /// Uses `world.set_field()` which creates the component if needed and
 /// maintains the component index.
-fn apply_sampled_value(
-    world: &mut FlintWorld,
-    entity_id: EntityId,
-    property: &JointProperty,
-    value: &[f32],
-) {
-    match property {
-        JointProperty::Translation => {
-            if value.len() >= 3 {
-                let _ = world.set_field(
-                    entity_id,
-                    comp::TRANSFORM,
-                    "position",
-                    toml::Value::Array(vec![
-                        toml::Value::Float(value[0] as f64),
-                        toml::Value::Float(value[1] as f64),
-                        toml::Value::Float(value[2] as f64),
-                    ]),
-                );
-            }
-        }
-        JointProperty::Rotation => {
-            if value.len() >= 4 {
-                let _ = world.set_field(
-                    entity_id,
-                    comp::TRANSFORM,
-                    "rotation_quat",
-                    toml::Value::Array(vec![
-                        toml::Value::Float(value[0] as f64),
-                        toml::Value::Float(value[1] as f64),
-                        toml::Value::Float(value[2] as f64),
-                        toml::Value::Float(value[3] as f64),
-                    ]),
-                );
-            }
-        }
-        JointProperty::Scale => {
-            if value.len() >= 3 {
-                let _ = world.set_field(
-                    entity_id,
-                    comp::TRANSFORM,
-                    "scale",
-                    toml::Value::Array(vec![
-                        toml::Value::Float(value[0] as f64),
-                        toml::Value::Float(value[1] as f64),
-                        toml::Value::Float(value[2] as f64),
-                    ]),
-                );
-            }
-        }
-    }
+fn apply_sampled_value(world: &mut FlintWorld, entity_id: EntityId, value: JointSample) {
+    let floats =
+        |v: &[f32]| toml::Value::Array(v.iter().map(|c| toml::Value::Float(*c as f64)).collect());
+    let (field, value) = match value {
+        JointSample::Translation(t) => ("position", floats(&t)),
+        JointSample::Rotation(r) => ("rotation_quat", floats(&r)),
+        JointSample::Scale(s) => ("scale", floats(&s)),
+    };
+    let _ = world.set_field(entity_id, comp::TRANSFORM, field, value);
 }

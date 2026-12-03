@@ -66,6 +66,10 @@ fn one_of_each(entity: EntityId) -> Vec<ScriptCommand> {
         t.insert(k.into(), v.into());
         toml::Value::Table(t)
     };
+    use flint_audio::player::module::{SoundCommand as S, SoundPlay, SoundRef};
+    let sound = |function: &'static str, command: S| {
+        ScriptCommand::Module(flint_script::ModuleCommand::new(function, command))
+    };
     use flint_physics::Push;
     let push = |function: &'static str, push: Push| {
         ScriptCommand::Module(
@@ -77,40 +81,72 @@ fn one_of_each(entity: EntityId) -> Vec<ScriptCommand> {
         )
     };
     vec![
-        C::PlaySound {
-            handle: 1,
-            name: s("ding"),
-            play: flint_script::SoundPlay::default(),
-        },
-        C::PlaySoundAt {
-            handle: 2,
-            name: s("ding"),
-            position: (0.0, 0.0, 0.0),
-            play: flint_script::SoundPlay::default(),
-            distances: None,
-            rolloff: None,
-        },
-        C::StopSound {
-            sound: flint_script::SoundRef::Name(s("ding")),
-            fade: 0.0,
-        },
-        C::SetSoundVolume {
-            handle: 1,
-            volume: 0.5,
-            fade: 0.0,
-        },
-        C::SetBusVolume {
-            bus: s("voice"),
-            volume: 0.5,
-        },
-        C::SetUserBusVolume {
-            bus: s("music"),
-            volume: 0.4,
-        },
-        C::SetBusLowpass {
-            bus: s("sfx"),
-            hz: 800.0,
-        },
+        // The audio package's commands (#1705), one a function; the
+        // player's own volume is the host's
+        sound(
+            "play_sound",
+            S::PlaySound {
+                handle: 1,
+                name: s("ding"),
+                play: SoundPlay::default(),
+            },
+        ),
+        sound(
+            "play_sound_at",
+            S::PlaySoundAt {
+                handle: 2,
+                name: s("ding"),
+                position: (0.0, 0.0, 0.0),
+                play: SoundPlay::default(),
+                distances: None,
+                rolloff: None,
+            },
+        ),
+        sound(
+            "stop_sound",
+            S::StopSound {
+                sound: SoundRef::Name(s("ding")),
+                fade: 0.0,
+            },
+        ),
+        sound(
+            "set_sound_volume",
+            S::SetSoundVolume {
+                handle: 1,
+                volume: 0.5,
+                fade: 0.0,
+            },
+        ),
+        sound(
+            "set_sound_pitch",
+            S::SetSoundPitch {
+                handle: 1,
+                pitch: 1.5,
+                fade: 0.0,
+            },
+        ),
+        sound(
+            "set_bus_volume",
+            S::SetBusVolume {
+                bus: s("voice"),
+                volume: 0.5,
+            },
+        ),
+        ScriptCommand::Module(flint_script::ModuleCommand::new(
+            "set_user_bus_volume",
+            flint_package::sound::UserVolume {
+                bus: s("music"),
+                volume: 0.4,
+            },
+        )),
+        sound(
+            "set_bus_lowpass",
+            S::SetBusLowpass {
+                bus: s("sfx"),
+                hz: 800.0,
+            },
+        ),
+        sound("set_audio_lowpass", S::SetAudioLowpass { cutoff_hz: 800.0 }),
         C::FireEvent {
             name: s("bell"),
             data: toml::Value::Boolean(true),
@@ -157,18 +193,10 @@ fn one_of_each(entity: EntityId) -> Vec<ScriptCommand> {
         },
         C::ResetStyleHistory,
         C::SetCameraCutDetection { enabled: false },
-        C::SetPanels {
-            layout: "[panel.a]\nrect = [0, 0, 1, 1]\n".parse().unwrap(),
-        },
-        C::SetPanel {
-            name: s("b"),
-            keys: "rect = [0.5, 0, 0.5, 1]\n".parse().unwrap(),
-        },
-        C::RemovePanel { name: s("b") },
-        C::ClearPanels,
         C::Rumble {
             pad: -1,
-            strength: 0.5,
+            low: 0.5,
+            high: 0.2,
             seconds: 0.2,
         },
         C::SetLook {
@@ -250,6 +278,14 @@ fn one_of_each(entity: EntityId) -> Vec<ScriptCommand> {
         push("apply_force", Push::Impulse([0.0, 0.1, 0.0])),
         push("apply_torque_impulse", Push::TorqueImpulse([0.0, 1.0, 0.0])),
         push("apply_torque", Push::TorqueImpulse([0.0, 0.1, 0.0])),
+        // The world's gravity (#1774)
+        ScriptCommand::Module(
+            flint_script::ModuleCommand::new(
+                "set_gravity",
+                flint_physics::player::SetGravity([0.0, -1.62, 0.0]),
+            )
+            .before_steps(),
+        ),
         C::LoadChunk {
             path: s("chunks/a.scene.toml"),
             offset_x: 0.0,
@@ -280,7 +316,6 @@ fn one_of_each(entity: EntityId) -> Vec<ScriptCommand> {
             params: None,
         },
         C::SetTimeScale { scale: 0.5 },
-        C::SetAudioLowpass { cutoff_hz: 800.0 },
         C::SetTouchControls { enabled: false },
         C::SetLodScales {
             lod_scale: Some(0.5),
@@ -362,7 +397,7 @@ fn every_command_is_applied_headless_or_presentation_only() {
         .map(|v| v.split(':').next().unwrap().to_string())
         .collect();
     let declared = declared_variants();
-    assert!(declared.len() >= 39, "the enum wasn't read: {declared:?}");
+    assert!(declared.len() >= 30, "the enum wasn't read: {declared:?}");
     let unsampled: Vec<_> = declared.difference(&sampled).collect();
     assert!(
         unsampled.is_empty(),

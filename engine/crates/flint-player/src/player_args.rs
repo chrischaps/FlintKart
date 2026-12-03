@@ -195,6 +195,14 @@ pub struct PlayerArgs {
     #[arg(long, value_name = "NAME|PATH")]
     pub look: Option<String>,
 
+    /// Draw a debug view from the first frame, as `flint render
+    /// --debug-mode` does (#1770): a shading mode (wireframe, normals,
+    /// depth, ...) or a package's view (physics: every collider, joint and
+    /// contact, which the F3 Physics panel turns off and on). A word it
+    /// doesn't know lists every name
+    #[arg(long, value_name = "NAME")]
+    pub debug_mode: Option<String>,
+
     /// Draw point-sized things (ASCII cells, egui panels, the HUD) at this
     /// many pixels a point instead of the window's scale factor, so a
     /// capture is the same on any display (#435). 2 at 3840x2160 lays a
@@ -478,6 +486,10 @@ fn start(args: PlayerArgs, bundle: Option<&Path>) -> Result<()> {
 
     app.awaiting_window();
     event_loop.run_app(&mut app)?;
+    // DX12's compiled shaders on disk before the process ends (#1355): a
+    // short run (`--exit-after`, a capture's take) exits soon after its
+    // pipelines are built, while their files are still being written
+    flint_render::dxil_cache::flush(std::time::Duration::from_secs(5));
     // A failed start or a screenshot that never reached the disk exits
     // non-zero, never as a clean run (#639), as does a script error under
     // --strict-scripts (#693) or a hitch gate (#1079).
@@ -524,6 +536,11 @@ impl PlayerArgs {
         options
             .read_touch_controls(&self.touch_controls)
             .map_err(|e| anyhow::anyhow!("--touch-controls: {e}"))?;
+        if let Some(word) = &self.debug_mode {
+            options
+                .read_debug_mode(word)
+                .map_err(|e| anyhow::anyhow!("--debug-mode: {e}"))?;
+        }
         options.safe_area = self.safe_area.as_deref().map(parse_safe_area).transpose()?;
         Ok(options)
     }
@@ -588,10 +605,13 @@ impl PlayerArgs {
         let styles = if !args.styles.is_empty() || args.look.is_some() {
             crate::load_user_styles(&scene)
         } else {
-            flint_render::stylize::StyleRegistry::new()
+            crate::packages::base_styles(None)
         };
         flint_render::stylize::check_style_specs(&args.styles, &styles)
             .map_err(anyhow::Error::msg)?;
+        // A look of a package `[packages]` leaves out is refused naming the
+        // package (#2017): `--look` here, the scene's own `look` below
+        crate::packages::leave_out_looks(Path::new(&scene), &schema_dirs);
         if let Some(name) = &args.look {
             let look = flint_render::look::find(name, &scene)
                 .map_err(|e| anyhow::anyhow!("--look: {e}"))?;
