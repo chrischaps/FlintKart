@@ -130,7 +130,8 @@ impl GameCore {
             script: crate::script_system(),
             state_machine: super::subsystem::state_machine(),
             store: PersistentStore::new(),
-            styles: Default::default(),
+            // The kernel's styles and the run's style packages' (#1915)
+            styles: crate::packages::base_styles(None),
             style_tweens: Default::default(),
             style_reader_generation: None,
             resources,
@@ -856,6 +857,70 @@ impl GameCore {
         self.resources.insert(made);
     }
 
+    /// The ground a scene's bind made (#1623), or with no renderer the
+    /// packages' ground readers (#1343), kept for the run: its surface (a
+    /// heightfield collider, #1219, for the physics package, #1617), and
+    /// the resource the terrain package's subsystem hands its scripts
+    /// (`terrain_height`). Every host that binds a scene calls it, the
+    /// player and `flint render`'s capture alike (#1731), before the
+    /// scene's subsystems are built. None: the last scene's goes.
+    pub(crate) fn keep_scene_ground(
+        &mut self,
+        ground: Option<flint_geometry::ground::SceneGround>,
+    ) {
+        match ground {
+            Some(ground) => {
+                // A heightfield a tile (#1888): a range's meet on their
+                // shared edges
+                let grids = &mut self
+                    .resources
+                    .get_or_insert_with(flint_package::surfaces::Surfaces::default)
+                    .grids;
+                grids.extend(
+                    ground
+                        .tiles
+                        .iter()
+                        .map(|t| super::scene_loading::terrain_surface(t)),
+                );
+                self.resources.insert(ground);
+            }
+            None => {
+                self.resources
+                    .remove::<flint_geometry::ground::SceneGround>();
+            }
+        }
+    }
+
+    /// The made meshes' triangles where no renderer binds the scene
+    /// (#1769, `flint playtest` without `--render`): each asset maker makes
+    /// what the `mesh` and `convex` colliders of `ids` name (`None`: the
+    /// whole scene), with no GPU, so physics stands them where the player
+    /// draws them, as the packages' ground readers stand the ground (#1343).
+    pub(crate) fn make_collider_meshes(
+        &mut self,
+        config: &flint_render::model_loader::ModelLoadConfig,
+        ids: Option<&[flint_core::EntityId]>,
+    ) {
+        let makers = self.asset_makers();
+        if makers.is_empty() {
+            return;
+        }
+        let mut made = self.resources.remove::<MadeTriangles>().unwrap_or_default();
+        for maker in makers {
+            maker.colliders(
+                &mut flint_package::assets::ColliderMake {
+                    world: &self.world,
+                    scene_path: &self.scene_path,
+                    config,
+                    colliders: &mut made,
+                    resources: &mut self.resources,
+                },
+                ids,
+            );
+        }
+        self.resources.insert(made);
+    }
+
     /// Say, once at the scene's load, what the scene's names a spec would
     /// make do when nothing makes them: a build with no asset maker says
     /// so (`procgen_line`), and a project whose `[packages]` leaves out a
@@ -983,7 +1048,9 @@ pub(crate) fn dispatch_commands<H: FrameHost + ?Sized>(
 }
 
 /// Whether `command` is the presentation's, which the host carries out:
-/// sound and the pads, the camera-cut detector, a look (it re-reads the
+/// the player's own volume (a sound package leaves it to the host, which
+/// keeps it in its settings file: `flint_package::sound::UserVolume`) and
+/// the pads, the camera-cut detector, a look (it re-reads the
 /// scene's post-processing), quality (the renderer's levers), a style's
 /// reset to what the scene authored, another scene or a chunk, quitting,
 /// and the end of a transition. Everything else changes the game and the
@@ -992,14 +1059,8 @@ pub(crate) fn for_the_host(command: &ScriptCommand) -> bool {
     use ScriptCommand as C;
     match command {
         C::FireEvent { name, .. } => name == flint_core::events::TRANSITION_COMPLETE,
-        C::PlaySound { .. }
-        | C::PlaySoundAt { .. }
-        | C::StopSound { .. }
-        | C::SetSoundVolume { .. }
-        | C::SetBusVolume { .. }
-        | C::SetUserBusVolume { .. }
-        | C::SetBusLowpass { .. }
-        | C::Rumble { .. }
+        C::Module(m) => m.payload::<flint_package::sound::UserVolume>().is_some(),
+        C::Rumble { .. }
         | C::SetCameraCutDetection { .. }
         | C::SetLook { .. }
         | C::PrepareLook { .. }
@@ -1085,25 +1146,6 @@ impl CoreCommands<'_> {
         style_applied(self.core, applied);
     }
 
-    /// A script's panel command (#880): the renderer's layout edited, or a
-    /// warning naming the function when the edit doesn't parse. Without a
-    /// renderer there is no page.
-    fn edit_panels(
-        &mut self,
-        function: &str,
-        edit: impl FnOnce(
-            Option<&flint_render::panels::PanelLayout>,
-        ) -> Result<Option<flint_render::panels::PanelLayout>, String>,
-    ) {
-        let Some(renderer) = self.renderer.as_deref_mut() else {
-            return;
-        };
-        match edit(renderer.panel_layout()) {
-            Ok(layout) => renderer.set_panel_layout(layout),
-            Err(e) => tracing::warn!(target: "script", "{function}: [panels] {e}"),
-        }
-    }
-
     /// A whole-frame style command (#369): edit the renderer's config and
     /// hand it back; the next frame builds a style newly switched on.
     /// Without a renderer there is no frame to style.
@@ -1143,10 +1185,6 @@ impl CoreCommands<'_> {
 impl ScriptHost for CoreCommands<'_> {
     fn host_name(&self) -> &'static str {
         "the game"
-    }
-
-    fn set_audio_lowpass(&mut self, cutoff_hz: f32) {
-        self.core.script_requests.audio_lowpass = Some(cutoff_hz);
     }
 
     fn fire_event(&mut self, name: String, data: toml::Value) {
@@ -1258,34 +1296,6 @@ impl ScriptHost for CoreCommands<'_> {
         if let Some(renderer) = self.renderer.as_deref_mut() {
             renderer.reset_style_history();
         }
-    }
-
-    fn set_panels(&mut self, layout: toml::Table) {
-        self.edit_panels("set_panels", |_| {
-            flint_render::panels::PanelLayout::parse(&layout)
-        });
-    }
-
-    fn set_panel(&mut self, name: String, keys: toml::Table) {
-        self.edit_panels("set_panel", |layout| match layout {
-            Some(layout) => layout.with_panel(&name, &keys).map(Some),
-            None => {
-                let mut table = toml::Table::new();
-                flint_render::panels::merge_panel(&mut table, &name, &keys);
-                flint_render::panels::PanelLayout::parse(&table)
-            }
-        });
-    }
-
-    fn remove_panel(&mut self, name: String) {
-        self.edit_panels("remove_panel", |layout| match layout {
-            Some(layout) => layout.without_panel(&name),
-            None => Ok(None),
-        });
-    }
-
-    fn clear_panels(&mut self) {
-        self.edit_panels("clear_panels", |_| Ok(None));
     }
 
     fn set_camera(&mut self, camera: CameraOverrides) {

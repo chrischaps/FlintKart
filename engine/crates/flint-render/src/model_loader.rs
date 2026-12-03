@@ -42,6 +42,7 @@ pub struct ModelLoadResult {
 /// Where a scene's models and textures are found: the project's one asset
 /// search (ADR 0114) from the scene's directory, after anything a host
 /// resolved by other means.
+#[derive(Clone)]
 pub struct ModelLoadConfig {
     /// The project the scene belongs to. Its resolver does the file search.
     pub project: Project,
@@ -154,6 +155,15 @@ fn resolve_for(config: &ModelLoadConfig, kind: AssetKind, name: &str) -> Result<
 ///
 /// Returns a map from glTF node names to their corresponding entity IDs, used
 /// by `NodeSync` to route animation tracks to the right entities.
+///
+/// Every copy of the asset draws its nodes from one upload, cached under
+/// `<asset>/<node>`: a node's mesh is uploaded only when `upload` says so
+/// (the first copy of a file just read) or the cache lacks it. Uploading it
+/// again for each copy replaced the cached buffers with equal ones, and
+/// wgpu frees a dropped buffer only at the next poll, which no load makes,
+/// so a forest of 1,000 trees ran the GPU out of memory before its first
+/// frame (#1832).
+#[allow(clippy::too_many_arguments)]
 fn expand_nodes_animated(
     world: &mut FlintWorld,
     import_result: &ImportResult,
@@ -161,13 +171,13 @@ fn expand_nodes_animated(
     parent_entity_id: EntityId,
     parent_entity_name: &str,
     asset_name: &str,
+    upload: bool,
     renderer: &mut SceneRenderer,
     device: &wgpu::Device,
 ) -> HashMap<String, EntityId> {
     let mut node_map: HashMap<String, EntityId> = HashMap::new();
     // Map from ImportedNode index to spawned EntityId
     let mut index_to_entity: HashMap<usize, EntityId> = HashMap::new();
-    let default_color = [0.5_f32, 0.5, 0.5, 1.0];
 
     // Walk the node tree recursively (DFS), creating entities for ALL nodes
     // (not just mesh-bearing ones) to preserve the full hierarchy.
@@ -243,31 +253,15 @@ fn expand_nodes_animated(
         // Upload mesh without baking (bake_transform: None)
         if !node.mesh_primitive_indices.is_empty() {
             let cache_key = format!("{}/{}", asset_name, node.name);
-            renderer.mesh_cache_mut().upload_mesh_subset(
-                device,
-                &cache_key,
-                import_result,
-                &node.mesh_primitive_indices,
-                default_color,
-                None, // No vertex baking — transforms live on the entity
-            );
-            // The subset clones materials straight from the import, whose
-            // texture references are bare names; the textures themselves were
-            // uploaded by `load_model` namespaced by asset, so patch to match
-            // (otherwise a textured node draws with the default white texture).
-            if let Some(meshes) = renderer.mesh_cache_mut().get_mut(&cache_key) {
-                for mesh in meshes.iter_mut() {
-                    for tex in [
-                        &mut mesh.material.base_color_texture,
-                        &mut mesh.material.normal_texture,
-                        &mut mesh.material.metallic_roughness_texture,
-                        &mut mesh.material.emissive_texture,
-                    ] {
-                        if let Some(t) = tex.take() {
-                            *tex = Some(format!("{}::{}", asset_name, t));
-                        }
-                    }
-                }
+            if upload || !renderer.mesh_cache().contains(&cache_key) {
+                upload_node(
+                    renderer,
+                    device,
+                    import_result,
+                    node,
+                    asset_name,
+                    &cache_key,
+                );
             }
 
             let model = toml::Value::Table({
@@ -298,6 +292,45 @@ fn expand_nodes_animated(
     }
 
     node_map
+}
+
+/// Upload one node's primitives under `cache_key`, unbaked: its transform
+/// lives on the entity.
+fn upload_node(
+    renderer: &mut SceneRenderer,
+    device: &wgpu::Device,
+    import_result: &ImportResult,
+    node: &flint_import::ImportedNode,
+    asset_name: &str,
+    cache_key: &str,
+) {
+    let default_color = [0.5_f32, 0.5, 0.5, 1.0];
+    renderer.mesh_cache_mut().upload_mesh_subset(
+        device,
+        cache_key,
+        import_result,
+        &node.mesh_primitive_indices,
+        default_color,
+        None, // No vertex baking — transforms live on the entity
+    );
+    // The subset clones materials straight from the import, whose
+    // texture references are bare names; the textures themselves were
+    // uploaded by `load_model` namespaced by asset, so patch to match
+    // (otherwise a textured node draws with the default white texture).
+    if let Some(meshes) = renderer.mesh_cache_mut().get_mut(cache_key) {
+        for mesh in meshes.iter_mut() {
+            for tex in [
+                &mut mesh.material.base_color_texture,
+                &mut mesh.material.normal_texture,
+                &mut mesh.material.metallic_roughness_texture,
+                &mut mesh.material.emissive_texture,
+            ] {
+                if let Some(t) = tex.take() {
+                    *tex = Some(format!("{}::{}", asset_name, t));
+                }
+            }
+        }
+    }
 }
 
 /// Load all models referenced by entities in the world.
@@ -422,6 +455,10 @@ fn load_models(
         models: Vec::new(),
         skinned_entities: HashMap::new(),
     };
+    // The assets whose nodes this call uploaded from a file it read: a
+    // file read again for another copy (an animated model, which keeps its
+    // import) draws from that upload, not from one of its own (#1832)
+    let mut uploaded = std::collections::HashSet::new();
 
     // Pass 1: Collect entity-model pairs (can't mutate world while iterating)
     // Also collect whether each entity has an animator component (for animated expansion)
@@ -439,6 +476,7 @@ fn load_models(
         if renderer.mesh_cache().contains(asset_name) {
             // If this asset was previously expanded (same load call), expand for this entity too
             if let Some(cached_import) = expansion_cache.get(asset_name.as_str()) {
+                // The import was uploaded when it was read: draw from that
                 let nmap = expand_nodes_animated(
                     world,
                     cached_import,
@@ -446,6 +484,7 @@ fn load_models(
                     *entity_id,
                     entity_name,
                     asset_name,
+                    false,
                     renderer,
                     device,
                 );
@@ -492,6 +531,8 @@ fn load_models(
                 });
                 if let Ok(import_result) = import_gltf(&model_path) {
                     if import_result.needs_expansion() {
+                        // Read again: the file may have changed (a reload),
+                        // so its first copy this call uploads it afresh
                         let nmap = expand_nodes_animated(
                             world,
                             &import_result,
@@ -499,6 +540,7 @@ fn load_models(
                             *entity_id,
                             entity_name,
                             asset_name,
+                            uploaded.insert(asset_name.clone()),
                             renderer,
                             device,
                         );
@@ -625,6 +667,7 @@ fn load_models(
                         *entity_id,
                         entity_name,
                         asset_name,
+                        uploaded.insert(asset_name.clone()),
                         renderer,
                         device,
                     );
@@ -716,60 +759,85 @@ pub fn load_textures_of(
         }
 
         for tex_name in tex_names {
-            if loaded.contains(&tex_name) {
-                continue;
-            }
-            loaded.insert(tex_name.clone());
+            load_texture_named(&tex_name, &mut loaded, renderer, device, queue, config);
+        }
+    }
+}
 
-            // Already uploaded (procgen made it, or an earlier load did):
-            // nothing to find on disk, and nothing missing to warn about.
-            if renderer
-                .texture_cache()
-                .is_some_and(|tc| tc.contains(&tex_name))
-            {
-                continue;
-            }
+/// Load the textures named `names`, each found by the project's search as
+/// a `sprite.texture` or `material.texture` is, with its `_normal` and
+/// `_roughness` companions: what a package's own data names that no
+/// component of the world does yet (a flipbook clip's sheet, #1657). A
+/// name already uploaded is skipped; one not found is warned, naming every
+/// path tried.
+pub fn load_textures_named<'n>(
+    names: impl IntoIterator<Item = &'n str>,
+    renderer: &mut SceneRenderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    config: &ModelLoadConfig,
+) {
+    let mut loaded = std::collections::HashSet::new();
+    for name in names {
+        load_texture_named(name, &mut loaded, renderer, device, queue, config);
+    }
+}
 
-            let tex_path = match resolve_texture_path(config, &tex_name) {
-                Ok(p) => p,
-                Err(missing) => {
-                    tracing::warn!("{}", config.not_found_text(&missing));
-                    continue;
-                }
-            };
+/// One texture and its companions, unless `loaded` has it already.
+fn load_texture_named(
+    tex_name: &str,
+    loaded: &mut std::collections::HashSet<String>,
+    renderer: &mut SceneRenderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    config: &ModelLoadConfig,
+) {
+    if !loaded.insert(tex_name.to_string()) {
+        return;
+    }
 
-            match renderer.load_texture_file(device, queue, &tex_name, &tex_path) {
+    // Already uploaded (procgen made it, or an earlier load did):
+    // nothing to find on disk, and nothing missing to warn about.
+    if renderer
+        .texture_cache()
+        .is_some_and(|tc| tc.contains(tex_name))
+    {
+        return;
+    }
+
+    let tex_path = match resolve_texture_path(config, tex_name) {
+        Ok(p) => p,
+        Err(missing) => {
+            tracing::warn!("{}", config.not_found_text(&missing));
+            return;
+        }
+    };
+
+    match renderer.load_texture_file(device, queue, tex_name, &tex_path) {
+        Ok(true) => {
+            tracing::debug!(target: "load", kind = "texture", "Loaded texture: {}", tex_name);
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!("Failed to load texture '{}': {}", tex_name, e);
+        }
+    }
+
+    // Try loading companion PBR maps (_normal, _roughness) alongside the color texture
+    for suffix in &["_normal", "_roughness"] {
+        let companion_name = format!("{}{}", tex_name, suffix);
+        if loaded.contains(&companion_name) {
+            continue;
+        }
+        if let Ok(companion_path) = resolve_texture_path(config, &companion_name) {
+            loaded.insert(companion_name.clone());
+            match renderer.load_texture_file(device, queue, &companion_name, &companion_path) {
                 Ok(true) => {
-                    tracing::debug!(target: "load", kind = "texture", "Loaded texture: {}", tex_name);
+                    tracing::debug!(target: "load", kind = "texture", "Loaded texture: {}", companion_name);
                 }
                 Ok(false) => {}
                 Err(e) => {
-                    tracing::warn!("Failed to load texture '{}': {}", tex_name, e);
-                }
-            }
-
-            // Try loading companion PBR maps (_normal, _roughness) alongside the color texture
-            for suffix in &["_normal", "_roughness"] {
-                let companion_name = format!("{}{}", tex_name, suffix);
-                if loaded.contains(&companion_name) {
-                    continue;
-                }
-                if let Ok(companion_path) = resolve_texture_path(config, &companion_name) {
-                    loaded.insert(companion_name.clone());
-                    match renderer.load_texture_file(
-                        device,
-                        queue,
-                        &companion_name,
-                        &companion_path,
-                    ) {
-                        Ok(true) => {
-                            tracing::debug!(target: "load", kind = "texture", "Loaded texture: {}", companion_name);
-                        }
-                        Ok(false) => {}
-                        Err(e) => {
-                            tracing::warn!("Failed to load texture '{}': {}", companion_name, e);
-                        }
-                    }
+                    tracing::warn!("Failed to load texture '{}': {}", companion_name, e);
                 }
             }
         }

@@ -5,11 +5,11 @@
 use crate::blend::{
     blend_joint, blend_poses, quat_conjugate, quat_mul, quat_normalize, quat_slerp,
 };
-use crate::skeletal_clip::{JointProperty, SkeletalClip};
-use crate::skeletal_sampler::sample_joint_track;
+use crate::skeletal_clip::{JointSample, SkeletalClip};
 use crate::skeleton::{JointPose, Skeleton};
 use flint_animation::animator::{self, Animator};
-use flint_animation::playback_state::{AnimLayer, ClipPlaybackState, LayerMode};
+use flint_animation::playback_state::{Advanced, AnimLayer, ClipPlaybackState, LayerMode};
+use flint_animation::ClipNews;
 use flint_core::components as comp;
 use flint_core::tween::{Easing, Tween};
 use flint_core::EntityId;
@@ -291,13 +291,22 @@ impl SkeletalSync {
     /// and layers are dials.
     pub fn sync_from_world(&mut self, world: &FlintWorld) {
         for entity_id in world.entities_with_components(&[comp::ANIMATOR, comp::SKELETON]) {
+            self.sync_entity(world, entity_id);
+        }
+    }
+
+    /// [`Self::sync_from_world`] for one entity, whatever components it has
+    /// beside its `animator` (#1625: a bone rig's root carries no
+    /// `skeleton`): followed when a skeleton is registered for it.
+    pub fn sync_entity(&mut self, world: &FlintWorld, entity_id: EntityId) {
+        {
             let view = world.view(entity_id, comp::ANIMATOR);
             if !view.exists() {
-                continue;
+                return;
             }
             // Must also have a skeleton registered for this entity
             if !self.skeletons.contains_key(&entity_id) {
-                continue;
+                return;
             }
             let animator = Animator::read(&view);
             let clips = &self.clips;
@@ -308,7 +317,7 @@ impl SkeletalSync {
                 state
             } else {
                 let Some(state) = animator.start(duration_of) else {
-                    continue;
+                    return;
                 };
                 // A resolved clip that is not playing holds its first frame
                 // forever. Both flags default to false, and TOML makes it
@@ -338,7 +347,12 @@ impl SkeletalSync {
 
     /// Advance all skeletal playbacks and compute bone matrices.
     /// Handles crossfade blending when `blend_target` is set.
-    pub fn advance_and_compute(&mut self, dt: f64) {
+    ///
+    /// A one-shot that reaches its end is told to `news` (#1685), unless a
+    /// crossfade away from it is under way: the script already chose what
+    /// plays next. A crossfade that settles and a loop that wraps say
+    /// nothing.
+    pub fn advance_and_compute(&mut self, dt: f64, news: &mut ClipNews) {
         // Sampling, crossfades, layers and the bone matrices, for every
         // skinned entity: one scope, the count its detail (#1096)
         flint_core::scope!("animation::sample_and_skin", self.states.len());
@@ -353,7 +367,11 @@ impl SkeletalSync {
                 continue;
             };
 
-            state.advance_time(clip.duration, dt);
+            if state.advance_time(clip.duration, dt) == Advanced::Finished
+                && state.blend_target.is_empty()
+            {
+                news.ended(entity_id, &clip.name);
+            }
 
             // Start from the rest pose every frame. Clips are sparse (an
             // exporter drops tracks that hold the rest value), so a joint
@@ -506,15 +524,10 @@ impl SkeletalSync {
                             if idx >= joint_count || !mask[idx] {
                                 continue;
                             }
-                            let value = sample_joint_track(track, layer.time);
                             let pose = &mut skeleton.local_poses[idx];
                             let rest = &skeleton.rest_poses[idx];
-                            match track.property {
-                                JointProperty::Rotation => {
-                                    if value.len() < 4 {
-                                        continue;
-                                    }
-                                    let sampled = [value[0], value[1], value[2], value[3]];
+                            match track.sample(layer.time) {
+                                JointSample::Rotation(sampled) => {
                                     // delta = rest⁻¹ * sampled, faded toward
                                     // identity by weight, applied on the base.
                                     let delta = quat_mul(&quat_conjugate(&rest.rotation), &sampled);
@@ -522,19 +535,13 @@ impl SkeletalSync {
                                     pose.rotation =
                                         quat_normalize(&quat_mul(&pose.rotation, &faded));
                                 }
-                                JointProperty::Translation => {
-                                    if value.len() < 3 {
-                                        continue;
-                                    }
-                                    for (c, v) in value.iter().take(3).enumerate() {
+                                JointSample::Translation(value) => {
+                                    for (c, v) in value.iter().enumerate() {
                                         pose.translation[c] += (v - rest.translation[c]) * w;
                                     }
                                 }
-                                JointProperty::Scale => {
-                                    if value.len() < 3 {
-                                        continue;
-                                    }
-                                    for (c, v) in value.iter().take(3).enumerate() {
+                                JointSample::Scale(value) => {
+                                    for (c, v) in value.iter().enumerate() {
                                         let denom =
                                             rest.scale[c].abs().max(1e-6).copysign(rest.scale[c]);
                                         let ratio = v / denom;
@@ -569,6 +576,9 @@ impl SkeletalSync {
                 apply_joint_offsets(skeleton, offsets);
             }
             skeleton.compute_bone_matrices();
+            // What a bone rig writes onto its bones (#1625): the pose with
+            // its layers, before they're un-applied
+            skeleton.posed.clone_from(&skeleton.local_poses);
 
             // Un-apply the layers from the persistent pose buffer (see
             // the accumulation note above).
@@ -688,28 +698,8 @@ impl SkeletalSync {
     /// Sample a clip's joint tracks into a pose array
     fn sample_clip_into_poses(clip: &SkeletalClip, time: f64, poses: &mut [JointPose]) {
         for track in &clip.joint_tracks {
-            let value = sample_joint_track(track, time);
-            let idx = track.joint_index;
-            if idx >= poses.len() {
-                continue;
-            }
-
-            match track.property {
-                JointProperty::Translation => {
-                    if value.len() >= 3 {
-                        poses[idx].translation = [value[0], value[1], value[2]];
-                    }
-                }
-                JointProperty::Rotation => {
-                    if value.len() >= 4 {
-                        poses[idx].rotation = [value[0], value[1], value[2], value[3]];
-                    }
-                }
-                JointProperty::Scale => {
-                    if value.len() >= 3 {
-                        poses[idx].scale = [value[0], value[1], value[2]];
-                    }
-                }
+            if let Some(pose) = poses.get_mut(track.joint_index) {
+                track.sample(time).write_to(pose);
             }
         }
     }
@@ -766,7 +756,7 @@ impl SkeletalSync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::skeletal_clip::{JointKeyframe, JointTrack};
+    use crate::skeletal_clip::{JointCurve, JointTrack};
     use flint_animation::clip::Interpolation;
     use flint_core::toml_util::toml_f32;
 
@@ -787,6 +777,7 @@ mod tests {
             rest_poses: vec![JointPose::default()],
             bone_matrices: vec![IDENT],
             global_matrices: vec![IDENT],
+            posed: Vec::new(),
         }
     }
 
@@ -795,25 +786,11 @@ mod tests {
         SkeletalClip {
             name: name.to_string(),
             duration,
-            joint_tracks: vec![JointTrack {
-                joint_index: 0,
-                property: JointProperty::Translation,
-                interpolation: Interpolation::Linear,
-                keyframes: vec![
-                    JointKeyframe {
-                        time: 0.0,
-                        value: vec![0.0, 0.0, 0.0],
-                        in_tangent: vec![],
-                        out_tangent: vec![],
-                    },
-                    JointKeyframe {
-                        time: duration,
-                        value: vec![duration as f32, 0.0, 0.0],
-                        in_tangent: vec![],
-                        out_tangent: vec![],
-                    },
-                ],
-            }],
+            joint_tracks: vec![JointTrack::translation(
+                0,
+                Interpolation::Linear,
+                &[(0.0, [0.0; 3]), (duration, [duration as f32, 0.0, 0.0])],
+            )],
         }
     }
 
@@ -891,7 +868,7 @@ mod tests {
         // Run 1 second at 60 Hz — far past the 0.2 s crossfade.
         for _ in 0..60 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(1.0 / 60.0);
+            sync.advance_and_compute(1.0 / 60.0, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
 
@@ -957,7 +934,7 @@ mod tests {
 
         let step = |sync: &mut SkeletalSync, world: &mut FlintWorld, dt: f64| {
             sync.sync_from_world(world);
-            sync.advance_and_compute(dt);
+            sync.advance_and_compute(dt, &mut ClipNews::default());
             sync.write_back(world);
         };
 
@@ -1015,7 +992,7 @@ mod tests {
         fade(&mut world, Easing::EaseIn);
         let step = |sync: &mut SkeletalSync, world: &mut FlintWorld| {
             sync.sync_from_world(world);
-            sync.advance_and_compute(0.25);
+            sync.advance_and_compute(0.25, &mut ClipNews::default());
             sync.write_back(world);
         };
         step(&mut sync, &mut world);
@@ -1043,8 +1020,11 @@ mod tests {
     /// A clip that holds the single joint at `x`.
     fn held_clip(name: &str, x: f32) -> SkeletalClip {
         let mut clip = slide_clip(name, 4.0);
-        for key in &mut clip.joint_tracks[0].keyframes {
-            key.value = vec![x, 0.0, 0.0];
+        let JointCurve::Translation(track) = &mut clip.joint_tracks[0].curve else {
+            unreachable!("slide_clip keys a translation");
+        };
+        for key in &mut track.keys {
+            key.value = [x, 0.0, 0.0];
         }
         clip
     }
@@ -1064,7 +1044,7 @@ mod tests {
         sync.add_skeleton(eid, one_joint_skeleton());
         for _ in 0..2 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(0.25);
+            sync.advance_and_compute(0.25, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
         let x = sync.skeleton(&eid).unwrap().local_poses[0].translation[0];
@@ -1093,7 +1073,7 @@ mod tests {
         // Lands at one second, on the target clip
         for _ in 0..2 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(0.25);
+            sync.advance_and_compute(0.25, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
         assert_eq!(sync.states[&eid].clip_name, "there");
@@ -1115,7 +1095,7 @@ mod tests {
             .unwrap();
         sync.add_skeleton(eid, one_joint_skeleton());
         sync.sync_from_world(&world);
-        sync.advance_and_compute(0.9995);
+        sync.advance_and_compute(0.9995, &mut ClipNews::default());
         sync.write_back(&mut world);
         assert_eq!(Easing::EaseOut.apply_f32(0.9995), 1.0, "the premise");
         assert_eq!(sync.states[&eid].blend_target, "there", "still blending");
@@ -1148,7 +1128,7 @@ mod tests {
         sync.add_skeleton(eid, one_joint_skeleton());
         for _ in 0..30 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(1.0 / 30.0);
+            sync.advance_and_compute(1.0 / 30.0, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
         let moved = sync.skeleton(&eid).unwrap().local_poses[0].translation[0];
@@ -1168,7 +1148,7 @@ mod tests {
             .unwrap();
         for _ in 0..30 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(1.0 / 30.0);
+            sync.advance_and_compute(1.0 / 30.0, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
         let x = sync.skeleton(&eid).unwrap().local_poses[0].translation[0];
@@ -1190,7 +1170,7 @@ mod tests {
 
         for _ in 0..60 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(1.0 / 60.0);
+            sync.advance_and_compute(1.0 / 60.0, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
         let before = sync.states.get(&eid).unwrap().time;
@@ -1207,7 +1187,7 @@ mod tests {
             .unwrap();
         for _ in 0..12 {
             sync.sync_from_world(&world);
-            sync.advance_and_compute(1.0 / 60.0);
+            sync.advance_and_compute(1.0 / 60.0, &mut ClipNews::default());
             sync.write_back(&mut world);
         }
 
@@ -1257,6 +1237,7 @@ mod tests {
             rest_poses: vec![JointPose::default(); 2],
             bone_matrices: vec![IDENT; 2],
             global_matrices: vec![IDENT; 2],
+            posed: Vec::new(),
         }
     }
 
@@ -1265,17 +1246,11 @@ mod tests {
         SkeletalClip {
             name: name.to_string(),
             duration: 1.0,
-            joint_tracks: vec![JointTrack {
-                joint_index: joint,
-                property: JointProperty::Translation,
-                interpolation: Interpolation::Step,
-                keyframes: vec![JointKeyframe {
-                    time: 0.0,
-                    value: vec![x, 0.0, 0.0],
-                    in_tangent: vec![],
-                    out_tangent: vec![],
-                }],
-            }],
+            joint_tracks: vec![JointTrack::translation(
+                joint,
+                Interpolation::Step,
+                &[(0.0, [x, 0.0, 0.0])],
+            )],
         }
     }
 
@@ -1299,7 +1274,7 @@ mod tests {
     fn step(sync: &mut SkeletalSync, world: &mut FlintWorld, frames: usize) {
         for _ in 0..frames {
             sync.sync_from_world(world);
-            sync.advance_and_compute(1.0 / 60.0);
+            sync.advance_and_compute(1.0 / 60.0, &mut ClipNews::default());
             sync.write_back(world);
         }
     }

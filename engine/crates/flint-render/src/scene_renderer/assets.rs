@@ -44,20 +44,15 @@ impl SceneRenderer {
     pub fn clear_model_data(&mut self) {
         self.mesh_cache.clear();
         self.draw_bind_cache.clear();
-        self.skinning.bone_binds.clear();
         self.box_mesh_cache.clear();
         if let Some(tc) = &mut self.texture_cache {
             tc.clear_user_textures();
         }
         self.draws.clear_extracted();
-        self.sprite2d_batches.clear();
         self.wireframe_overlay_draws.clear();
         self.normal_arrow_draws.clear();
         self.skeleton_overlay_draws.clear();
         self.debug_overlay_draws.clear();
-        self.particle_draws.clear();
-        self.draws.set_particles(std::iter::empty());
-        self.particle_texture_bind_groups.clear();
         self.bitmap_font_cache.clear();
         self.bitmap_font_scope = None;
     }
@@ -94,15 +89,13 @@ impl SceneRenderer {
         import_result: &ImportResult,
     ) {
         flint_core::scope!("upload_model", name);
-        if let Some(sp) = &self.pipelines.skinned {
-            self.mesh_cache.upload_skinned(
-                device,
-                name,
-                import_result,
-                super::SKINNED_MODEL_FALLBACK_COLOR,
-                &sp.bone_bind_group_layout,
-            );
-        }
+        self.mesh_cache.upload_skinned(
+            device,
+            name,
+            import_result,
+            super::SKINNED_MODEL_FALLBACK_COLOR,
+            &self.layouts.bone_bind_group_layout,
+        );
 
         // Also upload textures, namespaced by asset name
         let both = self.upload_model_textures(device, queue, name, import_result);
@@ -237,7 +230,15 @@ impl SceneRenderer {
             Ok(font) => match &mut self.texture_cache {
                 Some(cache) => {
                     let (rgba, [w, h]) = font.rgba();
-                    match cache.upload_rgba(device, queue, &font.texture, w, h, &rgba, false) {
+                    match cache.upload_rgba(
+                        device,
+                        queue,
+                        &font.texture,
+                        w,
+                        h,
+                        &rgba,
+                        crate::MapKind::Colour,
+                    ) {
                         Ok(_) => Some(font),
                         Err(e) => {
                             tracing::warn!("ui_text font `{spec}`: {e}");
@@ -328,7 +329,15 @@ impl SceneRenderer {
         is_normal_map: bool,
     ) -> Result<bool, String> {
         if let Some(cache) = &mut self.texture_cache {
-            cache.upload_rgba(device, queue, name, width, height, data, is_normal_map)
+            cache.upload_rgba(
+                device,
+                queue,
+                name,
+                width,
+                height,
+                data,
+                crate::MapKind::linear_if(is_normal_map),
+            )
         } else {
             Err("Texture cache not initialized".to_string())
         }

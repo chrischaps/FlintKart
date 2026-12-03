@@ -55,6 +55,7 @@ mod references;
 pub mod report;
 pub mod scene;
 pub mod scripts;
+pub mod timing;
 
 pub use report::{json, text};
 
@@ -456,6 +457,8 @@ pub struct Report {
     /// How many the projects' `[project.diagnostics] allow` left out
     /// (#795).
     pub allowed: usize,
+    /// Where the run's time went, when `--load-report` asked (#1402).
+    pub times: Option<timing::CheckTimes>,
 }
 
 impl Report {
@@ -500,17 +503,20 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
     let mut scenes = Vec::new();
     // A scene's scripts first, so each is checked with its scene's search
     let mut script_files: Vec<flint_script::check::ScriptFile> = Vec::new();
-    // The packages `[packages]` lets in (#1334), as the schemas found them
-    let mut in_use: Option<flint_core::package::InUse> = None;
+    // The schemas of the first scene with a `[packages]` (#1334): the
+    // packages it lets in, as the schemas found them
+    let mut dirs: Option<SchemaDirs> = None;
 
     for key in &subject.scenes {
         let path = subject.path(key);
+        let began = timing::scene_clock();
         scenes.push(shown(&path));
         // Scenes of one folder share their schemas
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let schemas = match loaded.get(&dir) {
             Some(schemas) => schemas.clone(),
             None => {
+                let _span = timing::span(timing::Pass::Schemas);
                 let schemas = match &subject.schemas {
                     Schemas::Resolve(flags) => SceneSchemas::resolve(Some(&path), flags),
                     Schemas::Listed(listed) => {
@@ -542,12 +548,14 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
                 schemas
             }
         };
-        if in_use.is_none() {
-            in_use = schemas.dirs.packages.clone();
+        if dirs.is_none() && schemas.dirs.packages.is_some() {
+            dirs = Some(schemas.dirs.clone());
         }
         if checks.scripts {
             // A missing source is the asset pass's, when it runs
-            let (of_scene, missing) = scripts::of_scene(&path, &schemas.registry, !checks.files);
+            let (of_scene, missing) = timing::timed(timing::Pass::ScriptSearch, || {
+                scripts::of_scene(&path, &schemas.registry, !checks.files)
+            });
             script_files.extend(of_scene);
             found.extend(missing);
         }
@@ -555,6 +563,9 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
             continue;
         }
         let scene = scene::check(&path, &schemas, checks, subject.strict, &mut memo);
+        if let Some(began) = began {
+            timing::scene(shown(&path), began.elapsed().as_secs_f64() * 1000.0);
+        }
         found.extend(scene.diagnostics);
         allowed += scene.allowed;
         if subject.follow {
@@ -570,13 +581,18 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
     if checks.schema {
         // Every particle effect the subject holds, seen by a scene or not
         // (#1724)
-        found.extend(effects::files(subject, &files, &mut memo.effects));
+        found.extend(timing::timed(timing::Pass::Effects, || {
+            effects::files(subject, &files, &mut memo.effects)
+        }));
     }
     if checks.styles {
         // Every look the subject holds, named by a scene or not (#1272)
-        found.extend(looks::check(subject, &files, &mut memo));
+        found.extend(timing::timed(timing::Pass::Styles, || {
+            looks::check(subject, &files, &mut memo)
+        }));
     }
     if checks.files {
+        let _span = timing::span(timing::Pass::References);
         found.extend(references::check(subject, &files));
         // Every UI document, as load_ui reads it (#731)
         for key in files.iter().filter(|key| key.ends_with(".ui.toml")) {
@@ -600,16 +616,14 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
         };
         // No scene said which packages are in: the project's list, from
         // its root
-        if in_use.is_none() {
+        if dirs.is_none() {
             if let Schemas::Resolve(flags) = &subject.schemas {
                 let at = subject.root.join(flint_core::project::MANIFEST_FILE);
-                in_use = flint_core::project::schema_dirs(Some(&at), flags)
-                    .ok()
-                    .and_then(|dirs| dirs.packages);
+                dirs = flint_core::project::schema_dirs(Some(&at), flags).ok();
             }
         }
-        if let Some(in_use) = in_use {
-            api.with_packages(in_use);
+        if let Some(dirs) = &dirs {
+            with_packages(&mut api, dirs);
         }
         let (diagnostics, read) = scripts::check(&api, script_files);
         found.extend(diagnostics);
@@ -634,6 +648,23 @@ pub fn run(subject: &Subject, checks: Checks) -> Report {
         scripts: scripts_read,
         diagnostics,
         allowed,
+        times: None,
+    }
+}
+
+/// Hold `api`'s calls to the packages `dirs`' `[packages]` lets in (#1334),
+/// and know the script functions of each listed one this flint was built
+/// without (#1641): a call of one names the package and `flint build`.
+fn with_packages(api: &mut flint_script::check::Api, dirs: &SchemaDirs) {
+    let Some(in_use) = &dirs.packages else {
+        return;
+    };
+    api.with_packages(in_use.clone());
+    if let Some(unbuilt) = crate::commands::package::unbuilt_in(dirs) {
+        let hint = unbuilt.hint();
+        for (package, functions) in &unbuilt.script_functions {
+            api.unbuilt(&unbuilt.binary, package, functions, &hint);
+        }
     }
 }
 
@@ -657,9 +688,7 @@ pub fn scene(
         let (files, missing) = scripts::of_scene(scene, &schemas.registry, !checks.files);
         found.extend(missing);
         let mut api = script_api.clone();
-        if let Some(in_use) = &schemas.dirs.packages {
-            api.with_packages(in_use.clone());
-        }
+        with_packages(&mut api, &schemas.dirs);
         found.extend(scripts::check(&api, files).0);
     }
     // A constraint that can't be evaluated is the schemas' problem whether

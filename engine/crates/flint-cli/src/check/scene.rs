@@ -5,6 +5,7 @@
 //! `flint_core::vfs`, so a scene inside a packed bundle is checked as one on
 //! the disk is.
 
+use super::timing::{self, Pass};
 use super::{Checks, SceneSchemas};
 use flint_asset::HeldAssets;
 use flint_constraint::{ConstraintEvaluator, BAD_CONSTRAINT};
@@ -26,7 +27,12 @@ use std::path::{Path, PathBuf};
 pub(super) const ASSET_FIELDS: &[(&str, &str, AssetKind)] = &[
     ("model", "asset", AssetKind::Models),
     ("material", "texture", AssetKind::Textures),
-    ("sprite", "texture", AssetKind::Textures),
+    // The sprite package's component (#1665), by the kernel's name for it
+    (
+        flint_core::components::SPRITE,
+        "texture",
+        AssetKind::Textures,
+    ),
     ("audio_source", "file", AssetKind::Audio),
     ("script", "source", AssetKind::Scripts),
     // The terrain package's component (#1623), by the kernel's name for it
@@ -127,9 +133,15 @@ impl Memo {
             .style_dirs
             .entry(scene_dir.to_path_buf())
             .or_insert_with(|| {
+                let _span = timing::span(Pass::Styles);
                 let scope = flint_core::project::AssetScope::for_dir(scene_dir);
-                let (styles, messages) =
-                    flint_render::stylize::StyleRegistry::new().for_scene(&scope);
+                // The project's `[packages]` decides the base, as the
+                // player's and `flint render`'s (#1973): a style package it
+                // leaves out brings no style, so its component (watercolor's
+                // `watercolor_style`) gets no schema from the descriptor and
+                // an entity carrying it is `unlisted-package`
+                let base = crate::base_styles_for(Some(scene_dir));
+                let (styles, messages) = base.for_scene(&scope);
                 (styles, Some(messages))
             })
             .0
@@ -201,6 +213,7 @@ fn check_all(
     // A user style's `<name>_style` has no schema file: the schema its
     // `.shader.toml` makes stands in for none or an open one (#556), so
     // the scene's entities are held to it as to a built-in's
+    let parse_span = timing::span(Pass::Parse);
     let with_styles = (checks.schema || checks.styles)
         .then(|| with_style_schemas(&schemas.registry, memo.styles_for(scene_dir)))
         .flatten();
@@ -230,6 +243,7 @@ fn check_all(
         let refused: Vec<&str> = refused.into_iter().map(|(table, _)| table).collect();
         Some((text, file, refused))
     });
+    drop(parse_span);
     let refused: &[&str] = parsed.as_ref().map_or(&[], |(_, _, refused)| refused);
     if !checks.schema {
         // A package the project leaves out is a line to add, in a bundle too
@@ -253,7 +267,7 @@ fn check_all(
         return out;
     };
 
-    let world = match load_scene_diagnosed(scene, registry) {
+    let world = match timing::timed(Pass::Build, || load_scene_diagnosed(scene, registry)) {
         // Said by field already
         _ if refused => None,
         Ok((world, _, _)) => Some(world),
@@ -282,11 +296,13 @@ fn check_all(
     // player doesn't, so nothing is refused (#1543, #1557)
     let tables = crate::points().get::<flint_package::cli::TableChecks>();
     if let Some(tables) = tables {
+        let _span = timing::span(Pass::Tables);
         for (table, said) in (tables.refused)(&file) {
             refuses_the_load(&mut out.diagnostics, scene, table, &said);
         }
     }
     if checks.schema {
+        let effects_span = timing::span(Pass::Effects);
         if let Some(world) = &world {
             particle_emitters(scene, world, &mut out.diagnostics);
         }
@@ -300,11 +316,15 @@ fn check_all(
             &mut memo.effects,
             &mut out.diagnostics,
         );
-        spec_params(scene, scene_dir, &file, project, memo, &mut out.diagnostics);
+        drop(effects_span);
+        timing::timed(Pass::Specs, || {
+            spec_params(scene, scene_dir, &file, project, memo, &mut out.diagnostics)
+        });
         // The components packages read beyond their schemas (#1697: a
         // terrain against its recipe), each package's if the project lets
         // it in
         if let Some(found) = crate::points().get::<flint_package::cli::SceneChecks>() {
+            let _span = timing::span(Pass::Packages);
             let at = flint_package::cli::TableCheck {
                 scene,
                 file: &file,
@@ -325,11 +345,16 @@ fn check_all(
         }
     }
     if checks.files {
-        assets(scene, scene_dir, &file, project, memo, &mut out);
+        timing::timed(Pass::Assets, || {
+            assets(scene, scene_dir, &file, project, memo, &mut out)
+        });
     }
     if checks.styles {
-        styles(scene, scene_dir, &file, &text, memo, &mut out.diagnostics);
+        timing::timed(Pass::Styles, || {
+            styles(scene, scene_dir, &file, &text, memo, &mut out.diagnostics)
+        });
     }
+    let tables_span = timing::span(Pass::Tables);
     // `[wooze]` and `[living.species]` held to the field and the props
     // through the living package's types: without it (#1543, #1557) the
     // scene pass's schema half is what is said of them, as the player built
@@ -359,7 +384,9 @@ fn check_all(
     if checks.tables {
         out.diagnostics.extend(fields(scene, &file));
     }
+    drop(tables_span);
     if checks.constraints {
+        let _span = timing::span(Pass::Constraints);
         out.diagnostics.extend(schemas.problems.iter().cloned());
         if let Some(world) = &world {
             out.diagnostics.extend(constraints(scene, world, schemas));
@@ -730,6 +757,7 @@ fn styles(
     {
         found.extend(messages.iter().map(|m| user_style_diagnostic(m, scene_dir)));
     }
+    say_unknown_mask_styles(scene, text, &styles, found);
     let Some(mut post) = file.post_process.clone() else {
         return;
     };
@@ -817,6 +845,68 @@ fn say_unmasked_user_styles(
             d.file = file;
             d.entity = entity;
         }
+    }
+}
+
+/// A `style_mask { style = "x" }` naming a style the scene's registry
+/// doesn't hold (#1980): the mask draws nothing for it. An entity's, and a
+/// prefab instance's override of one, by the entity's name. A style a
+/// package brings that `[packages]` leaves out (or the build lacks) says
+/// so, as a table naming it does; another is offered the nearest name.
+fn say_unknown_mask_styles(
+    scene: &Path,
+    text: &str,
+    styles: &flint_render::stylize::StyleRegistry,
+    found: &mut Vec<Diagnostic>,
+) {
+    let Ok(doc) = text.parse::<toml::Table>() else {
+        return;
+    };
+    let entities = doc
+        .get("entities")
+        .and_then(|e| e.as_table())
+        .into_iter()
+        .flat_map(|e| e.iter());
+    let overrides = doc
+        .get("prefabs")
+        .and_then(|p| p.as_table())
+        .into_iter()
+        .flat_map(|p| p.iter())
+        .filter_map(|(instance, i)| Some((instance, i.get("overrides")?.as_table()?)))
+        .flat_map(|(instance, o)| {
+            o.iter()
+                .map(move |(name, e)| (format!("{instance}_{name}"), e))
+        });
+    let named = entities.map(|(name, e)| (name.clone(), e)).chain(overrides);
+    for (entity, table) in named {
+        let Some(style) = table
+            .get("style_mask")
+            .and_then(|m| m.get("style"))
+            .and_then(|s| s.as_str())
+        else {
+            continue;
+        };
+        if styles.find(style).is_some() {
+            continue;
+        }
+        let why = styles
+            .missing(style)
+            .unwrap_or_else(|| "a style this scene can't see".into());
+        let hint = diagnostic::did_you_mean(style, styles.names())
+            .unwrap_or_else(|| "`flint render --list-styles` lists every style".into());
+        found.push(
+            Diagnostic::warning(
+                codes::BAD_STYLE_SETTING,
+                format!(
+                    "style_mask names style '{style}': {why}, so the mask draws nothing for it"
+                ),
+            )
+            .file(scene)
+            .entity(entity)
+            .component("style_mask")
+            .field("style")
+            .hint(hint),
+        );
     }
 }
 
@@ -1051,4 +1141,57 @@ fn constraints(scene: &Path, world: &FlintWorld, schemas: &SceneSchemas) -> Vec<
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #1980: a `style_mask` naming a style the registry lacks is said, an
+    /// entity's and a prefab override's; a package's left out says whose it
+    /// is, a misspelling the nearest; one the registry holds is quiet (the
+    /// kernel's own view since #1982 made ASCII a package's).
+    #[test]
+    fn a_style_mask_naming_a_style_nobody_draws_is_said() {
+        let mut styles = flint_render::stylize::StyleRegistry::new();
+        styles.note_missing(
+            "sketch",
+            "sketchbook",
+            "[packages] in flint.toml leaves it out",
+        );
+        let text = r#"
+[entities.cask.style_mask]
+style = "sketch"
+
+[entities.barrel.style_mask]
+style = "mask_view"
+
+[prefabs.props]
+template = "props"
+
+[prefabs.props.overrides.crate.style_mask]
+style = "mask_veiw"
+"#;
+        let mut found = Vec::new();
+        say_unknown_mask_styles(Path::new("s.scene.toml"), text, &styles, &mut found);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        let cask = found
+            .iter()
+            .find(|d| d.entity.as_deref() == Some("cask"))
+            .unwrap();
+        assert_eq!(cask.code, codes::BAD_STYLE_SETTING);
+        assert!(
+            cask.message.contains("the `sketchbook` package's style"),
+            "{}",
+            cask.message
+        );
+        let crate_ = found
+            .iter()
+            .find(|d| d.entity.as_deref() == Some("props_crate"))
+            .unwrap();
+        assert!(
+            crate_.hint.as_deref().unwrap_or("").contains("`mask_view`"),
+            "{crate_:?}"
+        );
+    }
 }

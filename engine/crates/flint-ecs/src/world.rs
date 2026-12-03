@@ -1,22 +1,14 @@
 //! FlintWorld - ECS world with stable IDs and dynamic components
 
 use crate::component::{index_remove, ComponentIndex, ComponentsMut, DynamicComponents};
+use crate::drawn::Drawn;
 use crate::entity::EntityInfo;
 use crate::view::ReadReports;
+use crate::written::{WriteLog, WriteMark};
 use flint_core::toml_util::{toml_to_vec3, toml_vec4};
 use flint_core::{mat4_mul, EntityId, FlintError, Result, Transform, Vec3};
 use flint_schema::SchemaRegistry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Where every [`FlintWorld::write_stamp`] comes from: one counter for the
-/// process, so no two writes anywhere share a stamp, and an entity of a
-/// world made again (a reload) never reads as one a system already saw.
-static NEXT_WRITE_STAMP: AtomicU64 = AtomicU64::new(1);
-
-fn next_write_stamp() -> u64 {
-    NEXT_WRITE_STAMP.fetch_add(1, Ordering::Relaxed)
-}
 
 /// Static empty set returned by `entities_with_component` for missing components.
 static EMPTY_ENTITY_SET: BTreeSet<EntityId> = BTreeSet::new();
@@ -77,6 +69,11 @@ pub struct FlintWorld {
     next_id: u64,
     /// What the typed readers ([`FlintWorld::view`]) have reported, once each
     read_reports: ReadReports,
+    /// Every stamp taken, with its entity, lately (#1839)
+    written: WriteLog,
+    /// Where the frame draws the bodies physics moves between steps
+    /// (#1683, `drawn.rs`): laid over the transforms, read only by what draws
+    pub(crate) drawn: Drawn,
 }
 
 impl Default for FlintWorld {
@@ -96,6 +93,8 @@ impl FlintWorld {
             component_index: HashMap::new(),
             next_id: 1,
             read_reports: ReadReports::new(),
+            written: WriteLog::new(),
+            drawn: Drawn::default(),
         }
     }
 
@@ -153,7 +152,7 @@ impl FlintWorld {
             EntityRecord {
                 name,
                 components: DynamicComponents::new(),
-                writes: next_write_stamp(),
+                writes: self.written.note(id),
             },
         );
         Ok(())
@@ -210,6 +209,9 @@ impl FlintWorld {
         }
         for &entity in &gone {
             self.parents.remove(&entity);
+            // Gone is a change too: a reader of the log finds no stamp
+            self.written.note(entity);
+            self.drawn.remove(entity);
             if let Some(record) = self.entities.remove(&entity) {
                 self.name_map.remove(&record.name);
                 for comp_name in record.components.data.keys() {
@@ -247,8 +249,17 @@ impl FlintWorld {
     /// despawned entity) goes last, by id.
     pub fn in_name_order(&self, ids: impl IntoIterator<Item = EntityId>) -> Vec<EntityId> {
         let mut ids: Vec<EntityId> = ids.into_iter().collect();
-        ids.sort_unstable_by(|a, b| self.name_order(*a, *b));
+        self.sort_by_name(&mut ids);
         ids
+    }
+
+    /// The sort itself, kept out of the generic `in_name_order` and never
+    /// inlined (#1526): generic, it was built again in each caller's crate,
+    /// and one built at `opt-level = 3` for the web unrolled to 131 KB of
+    /// wasm around the name lookups. Here it is one copy at its crate's level.
+    #[inline(never)]
+    fn sort_by_name(&self, ids: &mut [EntityId]) {
+        ids.sort_unstable_by(|a, b| self.name_order(*a, *b));
     }
 
     /// Name order between two entities: by name, then by id, an entity with
@@ -273,7 +284,7 @@ impl FlintWorld {
     /// (#691). `None` for an id that names no live entity.
     pub fn get_components_mut(&mut self, id: EntityId) -> Option<ComponentsMut<'_>> {
         let record = self.entities.get_mut(&id)?;
-        record.writes = next_write_stamp();
+        record.writes = self.written.note(id);
         Some(ComponentsMut::new(
             id,
             &mut record.components,
@@ -286,7 +297,7 @@ impl FlintWorld {
     /// take away a component.
     pub fn get_component_mut(&mut self, id: EntityId, component: &str) -> Option<&mut toml::Value> {
         let record = self.entities.get_mut(&id)?;
-        record.writes = next_write_stamp();
+        record.writes = self.written.note(id);
         record.components.get_mut(component)
     }
 
@@ -302,11 +313,29 @@ impl FlintWorld {
         self.entities.get(&id).map(|e| e.writes)
     }
 
+    /// Where this world's writes are now: a [`WriteMark`] to ask
+    /// [`Self::written_since`] from later (#1839).
+    pub fn write_mark(&self) -> WriteMark {
+        self.written.mark()
+    }
+
+    /// Every entity whose stamp moved since `mark` (written, spawned,
+    /// reparented or despawned), in the order of the writes, once a write
+    /// (so an entity written twice comes twice), or `None` when that isn't
+    /// known: the mark is another world's or from before a
+    /// [`clear`](Self::clear), or older than the last
+    /// [`WRITE_LOG`](crate::WRITE_LOG) writes. A system that keeps what it
+    /// read from many entities visits these instead of all of them, and
+    /// all of them on `None`.
+    pub fn written_since(&self, mark: WriteMark) -> Option<impl Iterator<Item = EntityId> + '_> {
+        self.written.since(mark)
+    }
+
     /// Move a child's stamp: its parent link changed, and with it its
     /// world matrix.
     fn touch(&mut self, id: EntityId) {
         if let Some(record) = self.entities.get_mut(&id) {
-            record.writes = next_write_stamp();
+            record.writes = self.written.note(id);
         }
     }
 
@@ -427,6 +456,13 @@ impl FlintWorld {
         }
     }
 
+    /// Make `child` a root: no parent, its transform now in world space as
+    /// written (#1360: undoing a drag that gave a root a parent). Nothing
+    /// happens for a root or an id that names nothing.
+    pub fn clear_parent(&mut self, child: EntityId) {
+        self.unlink_from_parent(child);
+    }
+
     /// Set parent by name
     pub fn set_parent_by_name(&mut self, child: &str, parent: &str) -> Result<()> {
         let child_id = self
@@ -490,6 +526,14 @@ impl FlintWorld {
     }
 
     /// Get number of entities
+    /// Every entity's id, by name: [`Self::all_entities`]' order with
+    /// nothing copied, for a walk that runs every frame (the renderer's
+    /// extraction, #1831), where `all_entities` made a name, a component
+    /// list and a parent name an entity.
+    pub fn ids_by_name(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.name_map.values().copied()
+    }
+
     pub fn entity_count(&self) -> usize {
         self.name_map.len()
     }
@@ -513,6 +557,8 @@ impl FlintWorld {
         self.children.clear();
         self.component_index.clear();
         self.read_reports.clear();
+        self.written.forget();
+        self.drawn.clear();
     }
 
     /// Get transform from an entity's components
@@ -866,6 +912,19 @@ mod tests {
         let gone = world.spawn("a").unwrap();
         world.despawn(gone).unwrap();
         assert_eq!(world.in_name_order([gone, z, m]), [m, z, gone]);
+    }
+
+    #[test]
+    fn ids_by_name_walk_all_entities_order() {
+        let mut world = FlintWorld::new();
+        for name in ["pine", "ash", "yew", "birch"] {
+            world.spawn(name).unwrap();
+        }
+        let gone = world.get_id("yew").unwrap();
+        world.despawn(gone).unwrap();
+        let walked: Vec<EntityId> = world.all_entities().iter().map(|e| e.id).collect();
+        assert_eq!(world.ids_by_name().collect::<Vec<_>>(), walked);
+        assert_eq!(names_of(&world, &walked), ["ash", "birch", "pine"]);
     }
 
     #[test]
@@ -1539,6 +1598,24 @@ intensity = 1.0
         let other = world.spawn("other").unwrap();
         world.set_parent(a, other).unwrap();
         assert_eq!(world.get_parent(a), Some(other));
+    }
+
+    /// #1360: a child made a root leaves its parent's children, and its
+    /// stamp moves; a root made a root again is no write
+    #[test]
+    fn clearing_a_parent_makes_a_root() {
+        let mut world = FlintWorld::new();
+        let a = world.spawn("a").unwrap();
+        let b = world.spawn("b").unwrap();
+        world.set_parent(b, a).unwrap();
+        let before = world.write_stamp(b);
+        world.clear_parent(b);
+        assert_eq!(world.get_parent(b), None);
+        assert!(world.children(a).is_empty());
+        assert_ne!(world.write_stamp(b), before);
+        let root = world.write_stamp(b);
+        world.clear_parent(b);
+        assert_eq!(world.write_stamp(b), root);
     }
 
     /// The loop that replaced the recursion multiplies in the order the

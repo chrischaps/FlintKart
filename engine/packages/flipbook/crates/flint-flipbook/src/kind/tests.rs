@@ -6,13 +6,13 @@
 
 use super::*;
 use crate::clip::SpriteAnimFrame;
-use flint_animation::AnimationSystem;
+use flint_animation::{AnimationSystem, ClipEnd};
 use flint_runtime::RuntimeSystem;
 
 fn clip(name: &str, loop_mode: LoopMode, durations: &[u32]) -> SpriteAnimClip {
     SpriteAnimClip {
         name: name.to_string(),
-        texture: "sheet.png".to_string(),
+        texture: Some("sheet.png".to_string()),
         frame_width: 32,
         frame_height: 32,
         frames: durations
@@ -22,6 +22,7 @@ fn clip(name: &str, loop_mode: LoopMode, durations: &[u32]) -> SpriteAnimClip {
                 col: col as u32,
                 row: 0,
                 duration_ms,
+                event: None,
             })
             .collect(),
         loop_mode,
@@ -264,4 +265,211 @@ fn a_retired_sprite_animator_still_plays() {
         world.view(id, comp::SPRITE_ANIMATOR).bool("playing", true),
         false
     );
+}
+
+/// A clip on `sheet`, or on the sprite's own sheet with `None`.
+fn clip_on(name: &str, sheet: Option<&str>) -> SpriteAnimClip {
+    SpriteAnimClip {
+        texture: sheet.map(str::to_string),
+        ..clip(name, LoopMode::Loop, &[100, 100])
+    }
+}
+
+/// The sheet the sprite draws from.
+fn worn(world: &FlintWorld, id: EntityId) -> String {
+    world.view(id, comp::SPRITE).str("texture", "").to_string()
+}
+
+/// A clip on a second sheet draws from it (#1657): its sheet goes on the
+/// sprite when it starts and again when the sprite switches back to it; a
+/// clip that names no sheet leaves the sprite's own, a palette swap
+/// included, and so does a clip whose sheet the sprite already wears.
+#[test]
+fn a_clip_on_a_second_sheet_puts_it_on_the_sprite_when_it_starts() {
+    let mut world = FlintWorld::new();
+    let id = sprite(&mut world, "walk");
+    world
+        .get_components_mut(id)
+        .unwrap()
+        .set_field(comp::SPRITE, "texture", "walk.png".into());
+    let mut system = system_with(vec![
+        clip_on("walk", Some("walk.png")),
+        clip_on("attack", Some("attack.png")),
+        clip_on("wave", None),
+    ]);
+    system.initialize(&mut world).unwrap();
+    let mark = world.write_mark();
+    system.update(&mut world, 0.0).unwrap();
+    assert_eq!(worn(&world, id), "walk.png", "the sheet it wore already");
+    // The first frame wrote the rectangle, and no texture it had
+    assert_eq!(world.written_since(mark).unwrap().count(), 1);
+
+    let play = |world: &mut FlintWorld, clip: &str| {
+        let mut comps = world.get_components_mut(id).unwrap();
+        animator::write(&mut comps).clip(clip);
+    };
+    play(&mut world, "attack");
+    system.update(&mut world, 0.05).unwrap();
+    assert_eq!(worn(&world, id), "attack.png", "the attack's own sheet");
+    assert_eq!(shown(&world, id), Some(0), "from its first frame");
+
+    // A palette swap mid-clip holds: the clip has started already
+    world.get_components_mut(id).unwrap().set_field(
+        comp::SPRITE,
+        "texture",
+        "attack_red.png".into(),
+    );
+    system.update(&mut world, 0.1).unwrap();
+    assert_eq!(shown(&world, id), Some(1));
+    assert_eq!(worn(&world, id), "attack_red.png");
+
+    // A clip with no sheet of its own draws on what the sprite wears
+    play(&mut world, "wave");
+    system.update(&mut world, 0.05).unwrap();
+    assert_eq!(worn(&world, id), "attack_red.png");
+
+    play(&mut world, "walk");
+    system.update(&mut world, 0.05).unwrap();
+    assert_eq!(worn(&world, id), "walk.png", "back to the walk's sheet");
+}
+
+/// The sheets the clips name are the kind's textures, each once, which
+/// the animation package loads with the scene's.
+#[test]
+fn the_kinds_textures_are_its_clips_sheets() {
+    let system = system_with(vec![
+        clip_on("walk", Some("hero.png")),
+        clip_on("run", Some("hero.png")),
+        clip_on("attack", Some("attack.png")),
+        clip_on("wave", None),
+    ]);
+    assert_eq!(system.textures(), ["attack.png", "hero.png"]);
+    assert!(FlipbookKind::new().textures().is_empty());
+}
+
+/// `clip` with `event` on the frames at `at`.
+fn saying(mut clip: SpriteAnimClip, event: &str, at: &[usize]) -> SpriteAnimClip {
+    for &i in at {
+        clip.frames[i].event = Some(event.to_string());
+    }
+    clip
+}
+
+/// The events each update said, update by update.
+fn heard_over(
+    world: &mut FlintWorld,
+    system: &mut AnimationSystem,
+    dt: f64,
+    steps: usize,
+) -> Vec<Vec<String>> {
+    (0..steps)
+        .map(|_| {
+            system.update(world, dt).unwrap();
+            system
+                .drain_clip_events()
+                .into_iter()
+                .map(|e| format!("{}:{}", e.clip_name, e.event))
+                .collect()
+        })
+        .collect()
+}
+
+/// #1656: a frame's event is said on the update that shows the frame, once
+/// however long it shows, and again the next time round.
+#[test]
+fn a_frames_event_is_said_when_it_shows_and_once_while_it_does() {
+    let mut world = FlintWorld::new();
+    let id = sprite(&mut world, "walk");
+    let walk = saying(clip("walk", LoopMode::Loop, &[100; 4]), "footstep", &[1]);
+    let mut system = system_with(vec![walk]);
+    system.initialize(&mut world).unwrap();
+    // 50 ms updates: frame 1 shows on the 2nd and 3rd, and on the 10th
+    let steps = heard_over(&mut world, &mut system, 0.05, 11);
+    let said: Vec<usize> = (0..steps.len()).filter(|&i| !steps[i].is_empty()).collect();
+    assert_eq!(said, [1, 9], "{steps:?}");
+    assert_eq!(steps[1], ["walk:footstep"]);
+    assert_eq!(shown(&world, id), Some(1));
+}
+
+#[test]
+fn a_first_frames_event_is_said_as_it_starts_and_each_loop() {
+    let mut world = FlintWorld::new();
+    sprite(&mut world, "walk");
+    let walk = saying(clip("walk", LoopMode::Loop, &[100; 2]), "start", &[0]);
+    let mut system = system_with(vec![walk]);
+    system.initialize(&mut world).unwrap();
+    let steps = heard_over(&mut world, &mut system, 0.1, 4);
+    // Frame 0 shows from the start, then again at 0.2 s and 0.4 s
+    assert_eq!(steps.concat().len(), 3, "{steps:?}");
+    assert_eq!(steps[0], ["walk:start"]);
+}
+
+#[test]
+fn an_update_that_passes_several_frames_says_each_ones_event() {
+    let mut world = FlintWorld::new();
+    sprite(&mut world, "walk");
+    let walk = saying(clip("walk", LoopMode::Loop, &[100; 4]), "step", &[1, 2]);
+    let mut system = system_with(vec![walk]);
+    system.initialize(&mut world).unwrap();
+    let steps = heard_over(&mut world, &mut system, 0.35, 1);
+    assert_eq!(
+        steps,
+        [vec!["walk:step".to_string(), "walk:step".to_string()]]
+    );
+}
+
+#[test]
+fn a_ping_pongs_middle_frame_speaks_both_ways() {
+    let mut world = FlintWorld::new();
+    sprite(&mut world, "sway");
+    let sway = saying(clip("sway", LoopMode::PingPong, &[100; 3]), "creak", &[1]);
+    let mut system = system_with(vec![sway]);
+    system.initialize(&mut world).unwrap();
+    // 0 1 2 1 | 0 1 2 1: frame 1 shows at 0.1, 0.3, 0.5, 0.7 s
+    let all = heard_over(&mut world, &mut system, 0.1, 8).concat();
+    assert_eq!(all.len(), 4, "{all:?}");
+}
+
+#[test]
+fn a_paused_sprite_says_nothing_and_speaks_when_it_plays() {
+    let mut world = FlintWorld::new();
+    let id = sprite(&mut world, "walk");
+    {
+        let mut comps = world.get_components_mut(id).unwrap();
+        animator::write(&mut comps).playing(false);
+    }
+    let walk = saying(clip("walk", LoopMode::Loop, &[100; 2]), "start", &[0]);
+    let mut system = system_with(vec![walk]);
+    system.initialize(&mut world).unwrap();
+    assert!(heard_over(&mut world, &mut system, 0.1, 3)
+        .concat()
+        .is_empty());
+    {
+        let mut comps = world.get_components_mut(id).unwrap();
+        animator::write(&mut comps).playing(true);
+    }
+    let steps = heard_over(&mut world, &mut system, 0.05, 1);
+    assert_eq!(
+        steps,
+        [vec!["walk:start".to_string()]],
+        "the frame it stood on"
+    );
+}
+
+#[test]
+fn a_replayed_one_shot_says_its_first_frame_again() {
+    let mut world = FlintWorld::new();
+    let id = sprite(&mut world, "jump");
+    let jump = saying(clip("jump", LoopMode::Once, &[100; 2]), "push", &[0]);
+    let mut system = system_with(vec![jump]);
+    system.initialize(&mut world).unwrap();
+    let first = heard_over(&mut world, &mut system, 0.1, 4).concat();
+    assert_eq!(first, ["jump:push"]);
+    assert_eq!(system.drain_clip_ends().len(), 1);
+    {
+        let mut comps = world.get_components_mut(id).unwrap();
+        animator::write(&mut comps).playing(true);
+    }
+    let again = heard_over(&mut world, &mut system, 0.05, 1).concat();
+    assert_eq!(again, ["jump:push"]);
 }

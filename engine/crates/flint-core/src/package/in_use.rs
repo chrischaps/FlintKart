@@ -283,9 +283,19 @@ impl InUse {
 
     /// The left-out package that provides `item`, if one does.
     pub fn left_out_owner(&self, kind: Kind, item: &str) -> Option<&Package> {
-        self.left_out
-            .iter()
-            .find(|p| p.provides.of(kind).iter().any(|i| i == item))
+        self.left_out.iter().find(|p| p.provides.lists(kind, item))
+    }
+
+    /// The left-out package whose style `name` is (#2018), as
+    /// [`Packages::style_owner`](super::Packages::style_owner) reads it.
+    pub fn left_out_style(&self, name: &str) -> Option<&Package> {
+        super::style_owner_in(&self.left_out, name)
+    }
+
+    /// The left-out package whose look `name` is (#2018), as
+    /// [`Packages::look_owner`](super::Packages::look_owner) reads it.
+    pub fn left_out_look(&self, name: &str) -> Option<&Package> {
+        super::look_owner_in(&self.left_out, name)
     }
 
     /// What to write to bring `package` in: `add `living = "*"` under
