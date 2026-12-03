@@ -21,7 +21,7 @@ use crate::skeletal_clip::SkeletalClip;
 use crate::skeletal_sync::{LayerContribution, SkeletalPlaybackState, SkeletalSync};
 use crate::skeleton::Skeleton;
 use flint_animation::{
-    AnimLayer, AnimationSystem, ClipEnd, ClipKind, ClipPlaybackState, EachSkin, SLOT_NODE,
+    AnimLayer, AnimationSystem, ClipKind, ClipNews, ClipPlaybackState, EachSkin, SLOT_NODE,
     SLOT_SKELETAL,
 };
 use flint_core::components as comp;
@@ -100,9 +100,9 @@ impl ClipKind for SkeletalKind {
 
     /// The clips on, the bone matrices computed, then the finished
     /// crossfades retired in the ECS (or they re-arm forever).
-    fn advance(&mut self, world: &mut FlintWorld, dt: f64, _ends: &mut Vec<ClipEnd>) {
+    fn advance(&mut self, world: &mut FlintWorld, dt: f64, news: &mut ClipNews) {
         flint_core::scope!("animation::skeletal");
-        self.sync.advance_and_compute(dt);
+        self.sync.advance_and_compute(dt, news);
         self.sync.write_back(world);
     }
 
@@ -193,9 +193,9 @@ impl ClipKind for NodeKind {
         self.sync.sync_from_world(world);
     }
 
-    fn advance(&mut self, world: &mut FlintWorld, dt: f64, _ends: &mut Vec<ClipEnd>) {
+    fn advance(&mut self, world: &mut FlintWorld, dt: f64, news: &mut ClipNews) {
         flint_core::scope!("animation::node");
-        self.sync.advance_and_apply(world, dt);
+        self.sync.advance_and_apply(world, dt, news);
     }
 
     fn state(&self, entity: EntityId) -> Option<&ClipPlaybackState> {
@@ -374,9 +374,12 @@ pub trait Rig {
         self.skeletal_mut().sync.sync_from_world(world);
     }
 
-    /// Advance skeletal animations and compute bone matrices
+    /// Advance skeletal animations and compute bone matrices. What it would
+    /// say goes nowhere: stepping by hand has no scripts to hear it.
     fn advance_skeletal(&mut self, dt: f64) {
-        self.skeletal_mut().sync.advance_and_compute(dt);
+        self.skeletal_mut()
+            .sync
+            .advance_and_compute(dt, &mut ClipNews::default());
     }
 
     /// Retire finished crossfades / layer fades in the ECS. Must follow
@@ -391,9 +394,12 @@ pub trait Rig {
         self.nodes_mut().sync.sync_from_world(world);
     }
 
-    /// Advance node animations and apply transforms to ECS
+    /// Advance node animations and apply transforms to ECS (nothing said,
+    /// as [`Self::advance_skeletal`])
     fn advance_node_and_apply(&mut self, world: &mut FlintWorld, dt: f64) {
-        self.nodes_mut().sync.advance_and_apply(world, dt);
+        self.nodes_mut()
+            .sync
+            .advance_and_apply(world, dt, &mut ClipNews::default());
     }
 
     /// Reset skeletal playback state for an entity

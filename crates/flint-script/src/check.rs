@@ -25,6 +25,7 @@
 //! | `script-syntax` | error | the file doesn't compile |
 //! | `unknown-function` | error | no such function; the hint is the nearest name |
 //! | `unlisted-package` | error | the function's module is a package the project's `[packages]` leaves out ([`Api::with_packages`]); the hint is the line to add |
+//! | `unbuilt-package` | error | no such function here, and it is one of a listed package this binary was built without ([`Api::unbuilt`], #1641); the hint is the build |
 //! | `wrong-arity` | error | the function is there at other argument counts; the hint lists them |
 //! | `bad-argument` | error | a literal no declaration accepts (`"x"` for a num, `0.5` for an int) |
 //! | `unknown-callback` | error | `fn on_colision`: one edit from a callback, never called |
@@ -123,6 +124,21 @@ pub struct Api {
     /// a function only a left-out package's module declares is
     /// `unlisted-package`. `None`: every package is in.
     packages: Option<flint_core::package::InUse>,
+    /// The functions of packages the project lists that the binary this
+    /// API is of was built without, by name (#1641): a call of one that
+    /// nothing else answers is `unbuilt-package`, not `unknown-function`.
+    unbuilt: BTreeMap<String, Unbuilt>,
+}
+
+/// A package the binary lacks, as a call of its function names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Unbuilt {
+    /// Its name.
+    package: String,
+    /// The binary that lacks it: `flint`.
+    binary: String,
+    /// What builds it in: `run `flint build` in the project ...`.
+    hint: String,
 }
 
 impl Api {
@@ -177,6 +193,22 @@ impl Api {
         self.packages = Some(in_use);
     }
 
+    /// Know `functions` as the `package` package's, which `binary` (the
+    /// one this API is of) was built without though the project lists it
+    /// (#1641): its manifest's `[provides] script_functions`. A call of one
+    /// that nothing else answers is an `unbuilt-package` error naming the
+    /// package, with `hint` (the build) to fix it, where it would be an
+    /// `unknown-function` whose hint is `--allow`.
+    pub fn unbuilt(&mut self, binary: &str, package: &str, functions: &[String], hint: &str) {
+        for name in functions {
+            self.unbuilt.entry(name.clone()).or_insert_with(|| Unbuilt {
+                package: package.to_string(),
+                binary: binary.to_string(),
+                hint: hint.to_string(),
+            });
+        }
+    }
+
     /// The left-out package whose script module declares every form of
     /// `name`, if `name` is declared and every module of it is left out.
     fn left_out_owner(&self, name: &str) -> Option<(&'static str, &str)> {
@@ -193,6 +225,40 @@ impl Api {
     /// The module that declares `name`, if one does.
     pub fn module_of(&self, name: &str) -> Option<&'static str> {
         self.declared.get(name)?.first().map(|e| e.module)
+    }
+
+    /// The styles and looks `call` names with string literals: each literal
+    /// in a parameter [`names_a`] reads, in a declared form at the call's
+    /// arity (#2018). An empty or blank string names nothing, as
+    /// `set_look("")` takes the look off.
+    fn named_by(&self, call: &CallSite) -> Vec<Named> {
+        let Some(entries) = self.declared.get(&call.name) else {
+            return Vec::new();
+        };
+        let n = call.args.len();
+        let native = if call.method { n + 1 } else { n };
+        let skip = native - n;
+        let mut out = Vec::new();
+        for e in entries.iter().filter(|e| e.params.len() == native) {
+            for (i, given) in call.strs.iter().enumerate() {
+                let (Some(given), Some(kind)) = (given, names_a(e, e.params[i + skip].name)) else {
+                    continue;
+                };
+                let name = given.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                let named = Named {
+                    kind,
+                    name: name.to_string(),
+                    function: call.name.clone(),
+                };
+                if !out.contains(&named) {
+                    out.push(named);
+                }
+            }
+        }
+        out
     }
 
     /// Know `name` at `arity`: a function from a game's own `flint script
@@ -305,11 +371,52 @@ fn scene_dir_of(script: &Path) -> PathBuf {
 pub struct Checked {
     /// Every file read, scripts and the modules they import, in order.
     pub files: Vec<PathBuf>,
+    /// Each of `files`' read, compile and check, in ms, in the same order
+    /// (`flint check --load-report`'s slowest scripts, #1402).
+    pub ms: Vec<f64>,
     /// Each file's problems in line order, the files in the order read.
     pub diagnostics: Vec<Diagnostic>,
     /// Each file's modules of the API its calls name (#1334): what `flint
     /// package used` maps to packages.
     pub modules: BTreeMap<PathBuf, BTreeSet<String>>,
+    /// Each file's styles and looks named by a string literal where a
+    /// declared function takes one (#2018): `set_entity_style(e, "ascii")`,
+    /// `set_look("graphite")`. What `flint package used` maps to the
+    /// packages whose style or look the name is.
+    pub names: BTreeMap<PathBuf, BTreeSet<Named>>,
+}
+
+/// What a string literal a script passes names, by the parameter it fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NameKind {
+    /// A style: `set_entity_style`'s and `set_post_style`'s `style`.
+    Style,
+    /// A look: `set_look`'s `name`.
+    Look,
+}
+
+/// A style or look a script names with a literal, and the function it
+/// passes the name to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Named {
+    pub kind: NameKind,
+    pub name: String,
+    pub function: String,
+}
+
+/// The parameters that name a look, by function. Every declared parameter
+/// called `style` names a style; a look's is `set_look`'s `name`.
+const NAMES_A_LOOK: &[(&str, &str)] = &[("set_look", "name")];
+
+/// What `param` of `entry` names when a script fills it with a string.
+fn names_a(entry: &ApiEntry, param: &str) -> Option<NameKind> {
+    if param == "style" {
+        Some(NameKind::Style)
+    } else if NAMES_A_LOOK.contains(&(entry.name, param)) {
+        Some(NameKind::Look)
+    } else {
+        None
+    }
 }
 
 /// Holds scripts to an [`Api`]. Compiles as the player does, with the
@@ -343,7 +450,9 @@ impl Checker {
             if !seen.insert(normal(&file.path)) {
                 continue;
             }
+            let began = web_time::Instant::now();
             queue.extend(run.file(&file));
+            run.out.ms.push(began.elapsed().as_secs_f64() * 1000.0);
         }
         run.out
     }
@@ -525,6 +634,20 @@ impl Run<'_> {
                         .or_default()
                         .insert(module.to_string());
                 }
+                // A style or look it names by a literal (#2018)
+                let named = self.checker.api.named_by(call);
+                for n in &named {
+                    if let Some(d) = self.left_out_name(file, n) {
+                        found.push(d.file(path).at(call.line, call.col));
+                    }
+                }
+                if !named.is_empty() {
+                    self.out
+                        .names
+                        .entry(path.clone())
+                        .or_default()
+                        .extend(named);
+                }
             }
             if let Some(d) = self.judge(call, &own, &modules, &seen, fast) {
                 found.extend(d.into_iter().map(|d| d.file(path).at(call.line, call.col)));
@@ -536,6 +659,37 @@ impl Run<'_> {
         }
         found.sort_by_key(|d| (d.line, d.column));
         next
+    }
+
+    /// A style or look the call names that only a package `[packages]`
+    /// leaves out brings (#2018): the call does nothing in that game's
+    /// build. A look the project keeps a file of is its own.
+    fn left_out_name(&self, file: &ScriptFile, named: &Named) -> Option<Diagnostic> {
+        let in_use = self.checker.api.packages.as_ref()?;
+        let (package, what) = match named.kind {
+            NameKind::Style => (in_use.left_out_style(&named.name)?, "style"),
+            NameKind::Look => {
+                let package = in_use.left_out_look(&named.name)?;
+                if let ModuleBase::Project { project, scene_dir } = &file.base {
+                    let kind = flint_core::project::AssetKind::Looks;
+                    if project.resolve(kind, &named.name, scene_dir).is_ok() {
+                        return None;
+                    }
+                }
+                (package, "look")
+            }
+        };
+        Some(
+            Diagnostic::error(
+                codes::UNLISTED_PACKAGE,
+                format!(
+                    "`{}` asks for the {what} `{}`, the `{}` package's, and [packages] \
+                     doesn't list it",
+                    named.function, named.name, package.name
+                ),
+            )
+            .hint(in_use.hint_for(&package.name)),
+        )
     }
 
     /// What is wrong with one call, if anything.
@@ -656,6 +810,36 @@ impl Run<'_> {
                 format!("`{name}` takes {}; {passes}", arg_counts(&arities)),
             )
             .hint_opt(hint)]);
+        }
+
+        // A listed package this binary lacks has it (#1641): the build, not
+        // `--allow`, is what to fix
+        if let Some(u) = api.unbuilt.get(name) {
+            return Some(vec![Diagnostic::error(
+                codes::UNBUILT_PACKAGE,
+                format!(
+                    "`{name}` is a script function of the `{}` package, which this {} was \
+                     built without",
+                    u.package, u.binary
+                ),
+            )
+            .hint(u.hint.clone())]);
+        }
+        // ... or a package `[packages]` leaves out, whose module this API
+        // never declared (a game's own): its manifest names the function
+        if let Some(in_use) = &api.packages {
+            if let Some(p) = in_use.left_out_owner(flint_core::package::Kind::ScriptFunction, name)
+            {
+                return Some(vec![Diagnostic::error(
+                    codes::UNLISTED_PACKAGE,
+                    format!(
+                        "`{name}` is a script function of the `{}` package, and [packages] \
+                         doesn't list it",
+                        p.name
+                    ),
+                )
+                .hint(in_use.hint_for(&p.name))]);
+            }
         }
 
         // Nothing has the name

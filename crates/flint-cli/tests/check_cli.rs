@@ -3,8 +3,8 @@
 //! - `flint check <dir>` lists every problem in one run, as text grouped by
 //!   file and as one JSON document, with a non-zero exit: a scene that does
 //!   not parse, an unknown archetype, an unknown component, a `joint.parent`
-//!   that names no entity, a missing model (with the paths tried), a file a
-//!   script names that isn't there, a constraint the scene breaks and a
+//!   that names no entity, a missing model (with the paths tried), a sound a
+//!   script names that no scene finds (#975), a constraint the scene breaks and a
 //!   constraint whose query does not parse. The same project with those
 //!   mended exits 0.
 //! - `flint validate` on a project with no constraint files still loads and
@@ -232,7 +232,7 @@ fn every_problem_of_a_project_is_listed_in_one_run() {
         "warning[constraint] entity 'lantern': Lamp 'lantern' is too bright (constraint `lamps_are_not_blinding`)",
         "error[toml-parse]: TOML parse error at line 4",
         "error[bad-constraint] field 'query': constraint `lit_props_have_a_place`: `entities where archetype == 'prop' and lamp.brightness > 0` can't be evaluated",
-        "error[missing-file]: a string in this script names `audio/creak.ogg`",
+        "error[missing-file]: a string in this script names the sound `audio/creak.ogg`, which no scene finds",
     ] {
         assert!(out.contains(line), "no `{line}` in\n{out}");
     }
@@ -240,6 +240,12 @@ fn every_problem_of_a_project_is_listed_in_one_run() {
     assert!(out.contains("      hint: did you mean `prop`?"), "{out}");
     assert!(
         out.contains("      tried:\n        scenes/models/boat.glb\n        scenes/models/boat.gltf\n        models/boat.glb\n        models/boat.gltf\n"),
+        "{out}"
+    );
+    // and for the script's sound: the player's search from the scene's
+    // folder (#975), not every asset folder from the script's
+    assert!(
+        out.contains("      tried:\n        scenes/audio/creak.ogg\n        scenes/audio/audio/creak.ogg\n        audio/creak.ogg\n        audio/audio/creak.ogg\n"),
         "{out}"
     );
     assert!(
@@ -352,7 +358,9 @@ fn the_same_list_is_one_json_document() {
         .iter()
         .map(|p| p.as_str().unwrap())
         .collect();
-    assert_eq!(tried[0], "scripts/audio/creak.ogg");
+    // The sound is looked for as the player looks: from the scene's folder
+    // up (#975), so the first path is the scene's, not the script's
+    assert_eq!(tried[0], "scenes/audio/creak.ogg");
     assert!(tried.contains(&"audio/creak.ogg"), "{tried:?}");
 
     let broken = diagnostic(&doc, "constraint", Some("lantern"));
@@ -393,6 +401,94 @@ fn a_clean_project_exits_zero() {
         "{}",
         stdout(&o)
     );
+}
+
+/// `--load-report` times the check's own passes (#1402): a row for each
+/// pass that ran, rows and the unnamed time adding to the whole, the
+/// slowest scenes and scripts by name; the findings are the same as
+/// without it, and without it there is no `load`.
+#[test]
+fn the_load_report_times_the_checks_own_passes() {
+    let dir = clean("load_report");
+    std::fs::write(
+        dir.join("scenes/quay.scene.toml"),
+        "[scene]\nname = \"Quay\"\n\n[entities.post]\narchetype = \"prop\"\n",
+    )
+    .unwrap();
+
+    let plain = json(&flint(&dir, &["check", "--json"]));
+    assert!(plain.get("load").is_none(), "{plain}");
+
+    let o = flint(&dir, &["check", "--json", "--load-report"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", stdout(&o), stderr(&o));
+    let doc = json(&o);
+    assert_eq!(doc["diagnostics"], plain["diagnostics"]);
+    let load = &doc["load"];
+    assert_eq!(load["kind"], "check", "{load}");
+    let row = |pass: &str| {
+        load["passes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["pass"] == pass)
+            .unwrap_or_else(|| panic!("no `{pass}` row: {load}"))
+            .clone()
+    };
+    // A scene a span, for each pass a scene makes
+    for pass in ["parse + diagnose", "scene build", "assets", "constraints"] {
+        assert_eq!(row(pass)["count"], 2, "{pass}: {load}");
+    }
+    for pass in [
+        "project",
+        "schemas",
+        "references",
+        "script search",
+        "scripts",
+    ] {
+        row(pass);
+    }
+    let total = load["total_ms"].as_f64().unwrap();
+    let named: f64 = load["passes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ms"].as_f64().unwrap())
+        .sum();
+    let unnamed = load["unnamed_ms"].as_f64().unwrap();
+    assert!(
+        total > 0.0 && (named + unnamed - total).abs() < 0.01,
+        "{load}"
+    );
+
+    let names = |key: &str| -> Vec<String> {
+        load[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut scenes = names("slowest_scenes");
+    scenes.sort();
+    assert_eq!(scenes, ["scenes/dock.scene.toml", "scenes/quay.scene.toml"]);
+    assert_eq!(names("slowest_scripts"), ["scripts/sign.rhai"]);
+
+    // The text is the report, then the table
+    let o = flint(&dir, &["check", "--load-report"]);
+    let text = stdout(&o);
+    assert!(
+        text.starts_with("checked 2 scenes and 4 files: no problems\n\ncheck .: "),
+        "{text}"
+    );
+    for line in [
+        "  pass ",
+        "  parse + diagnose ",
+        "  not named ",
+        "  slowest scenes: ",
+    ] {
+        assert!(text.contains(line), "no `{line}`:\n{text}");
+    }
+    assert!(text.contains("ms  scripts/sign.rhai"), "{text}");
 }
 
 /// A UI document with a bad `type` is an error naming the file and the

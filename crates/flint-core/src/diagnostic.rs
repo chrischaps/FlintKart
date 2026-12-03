@@ -150,7 +150,8 @@ pub mod codes {
     /// project's `[packages]` leaves out (ADR 0136 decision 9, #1334).
     pub const UNLISTED_PACKAGE: &str = "unlisted-package";
     /// A package the project's `[packages]` lists that the running binary
-    /// was built without (#1335): `flint build` builds one with it.
+    /// was built without (#1335): `flint build` builds one with it. Also a
+    /// script's call of a function only such a package has (#1641).
     pub const UNBUILT_PACKAGE: &str = "unbuilt-package";
     /// A schema directory is missing, or a schema file does not read.
     pub const BAD_SCHEMAS: &str = "bad-schemas";
@@ -378,7 +379,7 @@ pub mod codes {
         (
             UNBUILT_PACKAGE,
             Severity::Error,
-            "flint.toml's [packages] lists a package this binary was built without",
+            "flint.toml's [packages] lists a package this binary was built without, or a script calls one of its functions",
         ),
         (
             BAD_SCHEMAS,
@@ -1073,18 +1074,48 @@ mod tests {
         assert!(text.contains("tried = [\"models/whale.glb\"]"), "{text}");
     }
 
+    /// `codes::ALL` lists every code `codes` declares, each once, kebab-case
+    /// and with what it means. The declarations are read off this file, so a
+    /// new code needs no count bumped here: a pinned count went stale with
+    /// `bad-effect` (#1724) and nobody saw, as CI ran no unit test (#1404).
     #[test]
     fn every_code_is_listed_once() {
-        let mut seen = std::collections::HashSet::new();
+        let mut listed = std::collections::BTreeSet::new();
         for (code, _, what) in codes::ALL {
-            assert!(seen.insert(*code), "{code} is listed twice");
-            assert!(!what.is_empty());
+            assert!(listed.insert(*code), "{code} is listed twice");
+            assert!(!what.is_empty(), "{code} says nothing of what it means");
             assert!(
                 code.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
                 "{code} is not kebab-case"
             );
         }
-        assert_eq!(seen.len(), 61);
+
+        // `pub const NAME: &str = "code";` between the module's brace and
+        // `ALL`; split on `pub const `, not lines, so rustfmt may wrap one.
+        let source = include_str!("diagnostic.rs");
+        let module = source.split_once("pub mod codes {").unwrap().1;
+        let module = module.split_once("pub const ALL").unwrap().0;
+        let declared: std::collections::BTreeSet<&str> = module
+            .split("pub const ")
+            .skip(1)
+            .map(|item| {
+                let item = item.split_once(';').unwrap().0;
+                assert!(item.contains(": &str"), "not a code: {item}");
+                let quoted = item.split_once('"').unwrap().1;
+                quoted.rsplit_once('"').unwrap().0
+            })
+            .collect();
+
+        let unlisted: Vec<_> = declared.difference(&listed).collect();
+        assert!(
+            unlisted.is_empty(),
+            "declared, not in codes::ALL: {unlisted:?}"
+        );
+        let undeclared: Vec<_> = listed.difference(&declared).collect();
+        assert!(
+            undeclared.is_empty(),
+            "in codes::ALL, not declared: {undeclared:?}"
+        );
     }
 
     /// A problem in a scene-level table names the table as its header is

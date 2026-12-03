@@ -1,8 +1,8 @@
 //! GPU mesh cache — uploads imported meshes to GPU buffers
 
-use crate::gpu_counts::CountedDevice;
+use crate::gpu_counts::{CountedBuffer, CountedDevice};
+use crate::pipeline::MAX_BONES;
 use crate::primitives::{SkinnedVertex, Vertex};
-use crate::skinned_pipeline::MAX_BONES;
 use flint_import::{ImportResult, ImportedMaterial};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ fn geometry_buffer(
     label: &str,
     contents: &[u8],
     usage: wgpu::BufferUsages,
-) -> Arc<wgpu::Buffer> {
+) -> Arc<CountedBuffer> {
     debug_assert!(
         (wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX).contains(usage),
         "only geometry nothing writes is kept: {usage:?}"
@@ -46,8 +46,8 @@ pub struct GpuMesh {
     /// Shared with every draw call that renders this mesh: static geometry
     /// is never written after upload, so entities hold `Arc` clones instead
     /// of re-uploading a private copy every frame.
-    pub vertex_buffer: Arc<wgpu::Buffer>,
-    pub index_buffer: Arc<wgpu::Buffer>,
+    pub vertex_buffer: Arc<CountedBuffer>,
+    pub index_buffer: Arc<CountedBuffer>,
     pub index_count: u32,
     pub material: ImportedMaterial,
     /// Local-space bounds of the vertices, for frustum culling.
@@ -90,7 +90,7 @@ fn bounds_of(positions: impl Iterator<Item = [f32; 3]>) -> ([f32; 3], [f32; 3]) 
 
 impl GpuMesh {
     /// Create a copy of the vertex buffer for a new draw call
-    pub fn create_vertex_buffer_copy(&self, device: &wgpu::Device) -> wgpu::Buffer {
+    pub fn create_vertex_buffer_copy(&self, device: &wgpu::Device) -> CountedBuffer {
         device.create_buffer_init_counted(&wgpu::util::BufferInitDescriptor {
             label: Some("Imported Vertex Buffer Copy"),
             contents: &self.vertex_data,
@@ -99,7 +99,7 @@ impl GpuMesh {
     }
 
     /// Create a copy of the index buffer for a new draw call
-    pub fn create_index_buffer_copy(&self, device: &wgpu::Device) -> wgpu::Buffer {
+    pub fn create_index_buffer_copy(&self, device: &wgpu::Device) -> CountedBuffer {
         device.create_buffer_init_counted(&wgpu::util::BufferInitDescriptor {
             label: Some("Imported Index Buffer Copy"),
             contents: &self.index_data,
@@ -122,14 +122,14 @@ impl GpuMesh {
 pub struct GpuSkinnedMesh {
     /// Shared by every draw of the mesh: skinning happens in the vertex
     /// shader, so no draw needs geometry of its own (#121).
-    pub vertex_buffer: Arc<wgpu::Buffer>,
-    pub index_buffer: Arc<wgpu::Buffer>,
+    pub vertex_buffer: Arc<CountedBuffer>,
+    pub index_buffer: Arc<CountedBuffer>,
     pub index_count: u32,
     pub material: ImportedMaterial,
     /// The asset's bone matrices, one buffer for all its sub-meshes: they
     /// were always written alike, and Float's body was 72 writes a frame
     /// (#139).
-    pub bone_buffer: Arc<wgpu::Buffer>,
+    pub bone_buffer: Arc<CountedBuffer>,
     pub bone_bind_group: wgpu::BindGroup,
     pub skin_index: usize,
     /// The bind-pose positions' bounds, in the mesh's own space.
@@ -153,9 +153,24 @@ pub struct MeshCache {
     /// Names whose mesh was made at runtime (procgen, an extension), not
     /// imported from a file: the model loader leaves these alone.
     procedural: std::collections::HashSet<String>,
+    /// Moves with every change to what the cache holds (#1831): see
+    /// [`Self::stamp`].
+    stamp: u64,
 }
 
 impl MeshCache {
+    /// A stamp new to the process, taken each time a mesh is uploaded,
+    /// replaced, lent out to change or removed. Two equal readings mean
+    /// every mesh is the one it was, so extraction keeps a still entity's
+    /// draws (#1831).
+    pub fn stamp(&self) -> u64 {
+        self.stamp
+    }
+
+    fn changed(&mut self) {
+        self.stamp = crate::cache_stamp::next();
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -182,9 +197,12 @@ impl MeshCache {
             ..Default::default()
         };
 
+        // A mesh with no triangle would be an empty index buffer, which
+        // panics the first pass that binds it (#1342): it isn't uploaded.
         let gpu_meshes: Vec<GpuMesh> = import_result
             .meshes
             .iter()
+            .filter(|mesh| mesh.has_triangles())
             .map(|mesh| {
                 let material = mesh
                     .material_index
@@ -249,6 +267,7 @@ impl MeshCache {
             .collect();
 
         self.procedural.remove(name);
+        self.changed();
         self.meshes.insert(name.to_string(), gpu_meshes);
     }
 
@@ -316,6 +335,7 @@ impl MeshCache {
         let gpu_meshes: Vec<GpuMesh> = mesh_indices
             .iter()
             .filter_map(|&idx| import_result.meshes.get(idx))
+            .filter(|mesh| mesh.has_triangles())
             .map(|mesh| {
                 let material = mesh
                     .material_index
@@ -400,6 +420,7 @@ impl MeshCache {
             .collect();
 
         self.procedural.remove(name);
+        self.changed();
         self.meshes.insert(name.to_string(), gpu_meshes);
     }
 
@@ -410,6 +431,7 @@ impl MeshCache {
 
     /// Get mutable reference to cached GPU meshes by asset name
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Vec<GpuMesh>> {
+        self.changed();
         self.meshes.get_mut(name)
     }
 
@@ -462,7 +484,9 @@ impl MeshCache {
         let gpu_skinned: Vec<GpuSkinnedMesh> = import_result
             .meshes
             .iter()
-            .filter(|mesh| mesh.joint_indices.is_some() && mesh.joint_weights.is_some())
+            .filter(|mesh| {
+                mesh.has_triangles() && mesh.joint_indices.is_some() && mesh.joint_weights.is_some()
+            })
             .map(|mesh| {
                 let material = mesh
                     .material_index
@@ -557,6 +581,7 @@ impl MeshCache {
             .collect();
 
         if !gpu_skinned.is_empty() {
+            self.changed();
             self.skinned_meshes.insert(name.to_string(), gpu_skinned);
         }
     }
@@ -567,6 +592,7 @@ impl MeshCache {
     }
 
     /// Get mutable reference to skinned GPU meshes (for bone buffer updates)
+    /// No stamp (#1831): bones change here, and no kept draw is skinned.
     pub fn get_skinned_mut(&mut self, name: &str) -> Option<&mut Vec<GpuSkinnedMesh>> {
         self.skinned_meshes.get_mut(name)
     }
@@ -606,6 +632,7 @@ impl MeshCache {
         // Replacing drops the old buffers here; draw lists still holding
         // them let go at the next `update_from_world`.
         self.procedural.insert(name.to_string());
+        self.changed();
         self.meshes.insert(name.to_string(), meshes);
     }
 
@@ -676,6 +703,7 @@ impl MeshCache {
     /// existed. Its GPU buffers are freed once the current frame's draw
     /// lists, which still hold them, are rebuilt.
     pub fn remove(&mut self, name: &str) -> bool {
+        self.changed();
         self.procedural.remove(name);
         let had_static = self.meshes.remove(name).is_some();
         let had_skinned = self.skinned_meshes.remove(name).is_some();
@@ -721,6 +749,7 @@ impl MeshCache {
 
     /// Clear all cached meshes (static and skinned)
     pub fn clear(&mut self) {
+        self.changed();
         self.meshes.clear();
         self.procedural.clear();
         self.skinned_meshes.clear();
