@@ -337,10 +337,17 @@ fn on_update() {
     let kart_id = get_entity("player_kart");
     if kart_id < 0 { return; }
 
-    let kart_pos = get_position(kart_id);
-    let kx = kart_pos["x"];
-    let ky = kart_pos["y"];
-    let kz = kart_pos["z"];
+    // Where the kart will be drawn this frame. Physics moves it in whole
+    // 1/60 s steps after this script, and each frame draws it between two of
+    // them (Flint #1683), so it moves by its velocity times the frame's dt:
+    // the pose it was last drawn at plus that. Its stepped position hops two
+    // or three steps a frame at 22 fps, which made the kart pulse in the shot
+    let drawn = get_drawn_position(kart_id);
+    let kart_vel = get_velocity(kart_id);
+    if kart_vel == () { kart_vel = #{ x: 0.0, y: 0.0, z: 0.0 }; }
+    let kx = drawn.x + kart_vel.x * dt;
+    let ky = drawn.y + kart_vel.y * dt;
+    let kz = drawn.z + kart_vel.z * dt;
 
     let yaw = get_field(kart_id, "kart_state", "yaw");
     let kart_speed = get_field(kart_id, "kart_state", "speed");
@@ -398,8 +405,8 @@ fn on_update() {
             jumped = true;
             if race_state != "countdown" && flash < 0.7 { flash = 0.7; }
         } else {
-            vel_x = jx / dt;
-            vel_z = jz / dt;
+            vel_x = kart_vel.x;
+            vel_z = kart_vel.z;
         }
     }
     prev_kx = kx;
@@ -690,20 +697,24 @@ fn on_update() {
         let ideal_y = ky + height_offset - speed_ratio * speed_drop;
         let ideal_z = kz - fwd_z * effective_distance * dir + right_z * drift_lateral_offset;
 
-        // Smooth lerp toward ideal position (a cut snaps). Chasing a point
+        // Smooth chase toward the ideal position (a cut snaps). Chasing a point
         // moving at v with rate k trails it by v/k (~6 m at top speed, enough
         // for the pack behind to drive between camera and kart), so aim ahead
-        // by most of that: turns stay smooth, the straight-line lag mostly goes
+        // by most of that: turns stay smooth, the straight-line lag mostly goes.
+        // Worked as each point's place beside the kart, easing toward where it
+        // settles behind a kart at this speed: the same at any frame rate. (The
+        // 1/60 keeps the framing, which was tuned on the old per-frame lerp.)
         let lead = 0.7 / speed;
-        let t = if jumped { 1.0 } else { clamp(speed * dt, 0.0, 1.0) };
-        cam_x = lerp(cam_x, ideal_x + vel_x * lead, t);
+        let settle = lead - 1.0 / speed + 1.0 / 60.0;
+        let t = if jumped { 1.0 } else { 1.0 - exp(-speed * dt) };
+        cam_x = kx + lerp(cam_x - drawn.x, ideal_x - kx + vel_x * settle, t);
         cam_y = lerp(cam_y, ideal_y, t);
-        cam_z = lerp(cam_z, ideal_z + vel_z * lead, t);
+        cam_z = kz + lerp(cam_z - drawn.z, ideal_z - kz + vel_z * settle, t);
 
         // Look-at target
-        tgt_x = lerp(tgt_x, kx + fwd_x * look_ahead * dir + vel_x * lead, t);
+        tgt_x = kx + lerp(tgt_x - drawn.x, fwd_x * look_ahead * dir + vel_x * settle, t);
         tgt_y = lerp(tgt_y, ky + 1.0, t);
-        tgt_z = lerp(tgt_z, kz + fwd_z * look_ahead * dir + vel_z * lead, t);
+        tgt_z = kz + lerp(tgt_z - drawn.z, fwd_z * look_ahead * dir + vel_z * settle, t);
 
         // Base FOV widens with speed: 62 at rest → 78 at max
         target_fov = 62.0 + speed_ratio * 16.0;
