@@ -28,9 +28,9 @@ from audio_synth import AUDIO_DIR, loudest_window_rms, whole_rms
 
 # (file, group, volume at full intensity, where the number lives)
 MIX_TABLE = [
-    ("race_music.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING"),
-    ("race_music_mountain.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING"),
-    ("race_music_crossroads.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING"),
+    ("race_music.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING, the music bus"),
+    ("race_music_mountain.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING, the music bus"),
+    ("race_music_crossroads.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING, the music bus"),
     ("engine_idle.ogg", "engine", 0.55, "engine_audio idle layer"),
     ("engine_mid.ogg", "engine", 0.60, "engine_audio mid layer"),
     ("engine_high.ogg", "engine", 0.65, "engine_audio high layer"),
