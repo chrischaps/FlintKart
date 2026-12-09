@@ -52,6 +52,13 @@ let final_lap_played = false;
 let music_pitch = 1.0;
 let prev_race_state = "";
 
+// The tunnels' room (#82)
+let rooms = ();           // dress_sound_stage's rooms: [t0, t1, mix, metres per t, ...]; () until read
+let room_mix = 0.0;       // the world bus's reverb as last sent
+let ROOM_IN = 0.12;       // seconds to fill the room: a tunnel lasts half a second at speed
+let ROOM_OUT = 0.6;       // seconds for the ring to go once out
+let ROOM_LEAD = 4.0;      // metres before the mouth the walls are heard coming
+
 fn on_event(name, data) {
     if name == "kart_bump" || name == "wall_hit" || name == "kart_landed" || name == "drift_tier" || name == "drift_boost" {
         let t = #{ kind: name, kart: data.kart, x: 0.0, y: 0.0, z: 0.0, strength: 1.0, tier: 0 };
@@ -202,6 +209,32 @@ fn on_update() {
         }
     }
 
+    // ── The tunnels' room (#82) ──
+    // The world bus rings while the ears are in a tunnel. dress_track.py
+    // writes each tunnel's t range into dress_sound_stage from the recipe,
+    // and the scene's [audio.buses.world] reverb is what the room sounds
+    // like. The ears ride the chase camera, `distance` behind the kart, so
+    // the room comes in as the camera reaches the mouth (ROOM_LEAD early:
+    // the walls are heard coming) and goes as the camera leaves. The music,
+    // the calls and the UI are on other buses and stay dry.
+    if type_of(rooms) == "()" {
+        rooms = [];
+        let stage = get_entity("dress_sound_stage");
+        if stage >= 0 && has_component(stage, "sound_stage") {
+            rooms = get_field(stage, "sound_stage", "rooms");
+        }
+    }
+    if rooms.len() >= 4 && has_component(player, "race_progress") {
+        let behind = 8.0;
+        if has_component(player, "chase_camera") { behind = get_field(player, "chase_camera", "distance"); }
+        let want = room_at(rooms, get_field(player, "race_progress", "spline_t"), behind - ROOM_LEAD, behind);
+        if want != room_mix {
+            set_bus_reverb("world", want, if want > room_mix { ROOM_IN } else { ROOM_OUT });
+            log("[room] world reverb " + want + " at t " + get_field(player, "race_progress", "spline_t"));
+            room_mix = want;
+        }
+    }
+
     // ── Play what was gathered ──
     let pi = 0;
     while pi < pending.len() {
@@ -258,6 +291,24 @@ fn on_update() {
     if music >= 0 {
         set_field(music, "audio_source", "pitch", music_pitch);
     }
+}
+
+// The reverb mix of the room the ears are in, 0 for none. `t` is the kart's
+// spline t; a room [t0, t1] holds the ears while the kart is between `from`
+// metres past t0 and `to` metres past t1 (each room carries its metres per
+// t, since t isn't distance). Wraps past the line.
+fn room_at(rooms, t, from, to) {
+    let i = 0;
+    while i + 3 < rooms.len() {
+        let per_t = max(rooms[i + 3], 1.0);
+        let a = rooms[i] + from / per_t;
+        let b = rooms[i + 1] + to / per_t;
+        let u = t - a;
+        u -= u.floor();
+        if u <= b - a { return rooms[i + 2]; }
+        i += 4;
+    }
+    0.0
 }
 
 // Play a one-shot of the world (a bump, a wall, a landing, a rival's boost):

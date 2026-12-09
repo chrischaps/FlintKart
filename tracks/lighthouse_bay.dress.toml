@@ -157,6 +157,9 @@ t0 = 0.312
 t1 = 0.345
 every = 2.4
 side = 0
+# a room (#82): the world bus's reverb mix inside. Over half a second at
+# speed, so wetter than the 0.35 default to be heard at all
+room = 0.5
 
 [[run]]
 prop = "tire_stack"
