@@ -105,6 +105,10 @@ let chunk_ids = [];
 let chunk_opacities = [];
 let chunks_initialized = false;
 
+// Audio focus: the world bus's low-pass as last sent, and the finish's two glides
+let world_cutoff = 20000.0;
+let finish_glide = 0;        // 0 none yet, 1 muffled for the slow motion, 2 opening
+
 // ── The camera stage. Called as methods on the stage map, so its arrays are
 // read in place rather than copied ──
 
@@ -848,29 +852,45 @@ fn on_update() {
         set_post("fog_density", base_fog * fog_scale);
     }
 
-    // ── Audio Focus: low-pass filter at high speed ──
-    let audio_cutoff = 20000.0;
-    if speed_ratio > 0.35 {
-        // Ramp from 20000 Hz down to 2500 Hz as speed goes 35% → 100%
-        let t = (speed_ratio - 0.35) / 0.65;
-        audio_cutoff = 20000.0 - t * t * 19000.0;
-    }
-    // Boost pushes even lower for "tunnel" feel
-    if drift_state == "boost" {
-        let boost_cut = 2000.0;
-        if boost_tier >= 2 { boost_cut = 3500.0; }
-        if boost_tier >= 3 { boost_cut = 5000.0; }
-        audio_cutoff = audio_cutoff - boost_cut;
-    }
-    // The finish: muffled through the slow motion, opening up as it ends
+    // ── Audio Focus: the world muffles at high speed (FlintKart #79) ──
+    // Only the scene's `world` bus: the engines, tyres, wind, crowd and
+    // impacts. The music, the race calls and the UI stay clear, and the bus
+    // goes with the scene, so no cutoff follows the player to the menu.
     if finishing {
-        let open = clamp((finish_elapsed - 1.0) / 1.5, 0.0, 1.0);
-        audio_cutoff = 1200.0 + open * open * 18800.0;
+        // The finish: two glides the mixer runs, down for the slow motion,
+        // then open again as it ends (evenly in pitch)
+        if finish_glide == 0 {
+            set_bus_lowpass("world", 1200.0, 0.15);
+            finish_glide = 1;
+        } else if finish_glide == 1 && finish_elapsed >= 1.0 {
+            set_bus_lowpass("world", 20000.0, 1.5);
+            finish_glide = 2;
+        }
+        world_cutoff = 20000.0;
+    } else {
+        finish_glide = 0;
+        // From 20000 Hz at 35% of top speed down to 2500 Hz at top speed
+        let audio_cutoff = 20000.0;
+        if speed_ratio > 0.35 {
+            let t = (speed_ratio - 0.35) / 0.65;
+            audio_cutoff = 20000.0 - t * t * 17500.0;
+        }
+        // A boost takes it lower for the "tunnel" feel: a third of an
+        // octave at tier 1, two thirds at 2, an octave at 3
+        if drift_state == "boost" {
+            let boost_scale = 0.8;
+            if boost_tier >= 2 { boost_scale = 0.63; }
+            if boost_tier >= 3 { boost_scale = 0.5; }
+            audio_cutoff = audio_cutoff * boost_scale;
+        }
+        audio_cutoff = clamp(audio_cutoff, 800.0, 20000.0);
+        // Sent when it moves a hundredth of an octave or more, or comes to rest
+        let moved = abs(audio_cutoff / world_cutoff - 1.0);
+        if moved > 0.007 || (moved > 0.0 && audio_cutoff == 20000.0) {
+            set_bus_lowpass("world", audio_cutoff);
+            world_cutoff = audio_cutoff;
+        }
     }
-    // Clamp to safe range
-    if audio_cutoff < 800.0 { audio_cutoff = 800.0; }
-    if audio_cutoff > 20000.0 { audio_cutoff = 20000.0; }
-    set_audio_lowpass(audio_cutoff);
 
     // ── Occlusion Fading — fade track chunks that block camera view ──
     // From this script's shot, or where the engine camera was last frame
