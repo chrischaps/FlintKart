@@ -105,8 +105,11 @@ def stage_block():
         "",
     ]
     for name, comps in ents.items():
-        # (the camera stage is the race camera's, and the menu has none)
-        if not name.startswith("dress_") or "camera_stage" in comps:
+        # (the camera stage is the race camera's, and the menu has none; the
+        # sound stage, its crowds and rooms (#82), is the race's, and the
+        # title keeps its own mix)
+        if not name.startswith("dress_") or "camera_stage" in comps \
+                or "audio_source" in comps or "sound_stage" in comps:
             continue
         comps = {c: dict(f) for c, f in comps.items()}
         t = comps.setdefault("transform", {})
