@@ -757,7 +757,8 @@ bus = "music"
 spatial = false
 loop = true
 autoplay = true
-volume = 0.0
+# At 1: race_manager.rhai fades the music bus (#83)
+volume = 1.0
 pitch = 1.0
 
 # ── One-shot effects: collisions, landings, drift tiers, boosts, final lap ──

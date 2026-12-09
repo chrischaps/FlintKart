@@ -20,6 +20,7 @@
 
 import "kit" as kit;
 import "quality" as quality;
+import "scene_sound" as scene_sound;
 import "sound" as sound;
 
 // Theme map from kit::theme(), built once the UI document is loaded
@@ -34,6 +35,9 @@ let reduce_motion = false;
 
 // Transition fade
 let hud_fade_alpha = 0.0;
+// The sound fades with the picture between scenes (#83): a fade back is
+// owed from on_scene_enter until the first frame not fading out
+let sound_owed = false;
 let hud_scene_entered = true;
 
 // Flashes behind the HUD
@@ -135,6 +139,7 @@ let minimap_key = "";
 fn on_scene_enter() {
     hud_fade_alpha = 1.0;
     hud_scene_entered = true;
+    sound_owed = true;
     paint_done = false;
     hud_ui_handle = load_ui("ui/race_hud.ui.toml");
     hud_ui_loaded = hud_ui_handle >= 0;
@@ -186,8 +191,9 @@ fn on_draw_ui() {
         if track_name == "" { track_name = " "; }
     }
 
-    // ── Transition fades ──
+    // ── Transition fades ── the sound follows the picture (#83)
     let phase = transition_phase();
+    sound_owed = scene_sound::follow(phase, sound_owed, 0.33);
     if phase == "exiting" {
         hud_fade_alpha = transition_progress();
         draw_rect(0.0, 0.0, sw, sh, #{ color: [0.0, 0.0, 0.0, hud_fade_alpha], layer: 30 });

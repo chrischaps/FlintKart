@@ -13,10 +13,28 @@
 // Persistent state for audio event detection
 let prev_countdown = "";
 
-// Music volume target levels
+// The music's level in each state: the music bus's volume (#83). The
+// mixer runs each fade from one call, evenly in decibels, at any frame rate
+// and on under the pause card; snd_music itself plays at volume 1, so these
+// are the same levels the source was ramped to before. The player's MUSIC
+// setting (#78) multiplies with them.
 let MUSIC_VOL_COUNTDOWN = 0.3;
 let MUSIC_VOL_RACING = 0.45;
 let MUSIC_VOL_FINISHED = 0.35;
+// Seconds: in from silence with the countdown, up at GO, down at the line
+let MUSIC_FADE_IN = 1.0;
+let MUSIC_FADE_GO = 0.5;
+let MUSIC_FADE_FINISH = 1.5;
+// The state the music was last faded for; it follows race_state.state
+// whoever changes it. "" while a fade in from silence is owed.
+let music_state = "";
+// Updates to wait after silencing the bus before fading it in. A set and a
+// fade sent on the same frame reach the mixer together, and it runs the
+// fade from where it really was, not from the silence (Flint #2158): so
+// the silence goes first, and the fade a couple of frames later.
+let music_hold = 0;
+// A restart's tune starts from the top once the bus is silent
+let music_restart = false;
 
 // Finish slow motion, in real seconds after the line: ease into SLOWMO_SCALE,
 // hold, then ease back to full speed by SLOWMO_END
@@ -40,6 +58,10 @@ fn on_init() {
     set_field(me, "race_state", "state", "countdown");
     set_field(me, "race_state", "countdown_timer", 4.0);
     set_field(me, "race_state", "countdown_display", "");
+    // Silent until the countdown's fade in (the menu left the bus at 1)
+    set_bus_volume("music", 0.0);
+    music_state = "";
+    music_hold = 2;
 }
 
 fn on_update() {
@@ -72,7 +94,6 @@ fn on_update() {
 
     if state == "countdown" {
         update_countdown(me, dt);
-        update_music(me, dt, MUSIC_VOL_COUNTDOWN);
 
         // Detect countdown display transitions for sound (persistent scope visible here)
         let display = get_field(me, "race_state", "countdown_display");
@@ -86,14 +107,39 @@ fn on_update() {
         }
     } else if state == "racing" {
         update_racing(me, dt);
-        update_music(me, dt, MUSIC_VOL_RACING);
     } else if state == "finished" {
         update_finished(me, dt, start_grid);
-        update_music(me, dt, MUSIC_VOL_FINISHED);
-        // Reset prev_countdown after restart (state changes to "countdown")
+        // After a restart (state back to "countdown"): the beeps count
+        // again, and the tune starts from the top, in from silence
         let post_state = get_field(me, "race_state", "state");
         if post_state == "countdown" {
             prev_countdown = "";
+            set_bus_volume("music", 0.0);
+            music_state = "";
+            music_hold = 2;
+            music_restart = true;
+        }
+    }
+
+    // ── Music: one fade per change of state, run by the mixer ──
+    if music_hold > 0 {
+        music_hold -= 1;
+    } else {
+        if music_restart {
+            let music_id = get_entity("snd_music");
+            if music_id >= 0 { play_audio(music_id); }
+            music_restart = false;
+        }
+        let now = get_field(me, "race_state", "state");
+        if now != music_state {
+            if now == "countdown" {
+                set_bus_volume("music", MUSIC_VOL_COUNTDOWN, MUSIC_FADE_IN);
+            } else if now == "racing" {
+                set_bus_volume("music", MUSIC_VOL_RACING, MUSIC_FADE_GO);
+            } else if now == "finished" {
+                set_bus_volume("music", MUSIC_VOL_FINISHED, MUSIC_FADE_FINISH);
+            }
+            music_state = now;
         }
     }
 }
@@ -674,30 +720,8 @@ fn restart_race(me, start_grid) {
     set_field(me, "race_state", "finish_elapsed", -1.0);
     set_field(me, "race_state", "new_lap_record", false);
     set_field(me, "race_state", "new_race_record", false);
-    set_field(me, "race_state", "music_volume", 0.0);
 
     log("Race restarted!");
-}
-
-fn update_music(me, dt, target_vol) {
-    let music_id = get_entity("snd_music");
-    if music_id < 0 { return; }
-
-    let vol = get_field(me, "race_state", "music_volume");
-    if vol == () { vol = 0.0; }
-
-    // Smooth lerp toward target (0.8 units/sec)
-    let fade_speed = 0.8;
-    if vol < target_vol {
-        vol = vol + fade_speed * dt;
-        if vol > target_vol { vol = target_vol; }
-    } else if vol > target_vol {
-        vol = vol - fade_speed * dt;
-        if vol < target_vol { vol = target_vol; }
-    }
-
-    set_field(me, "race_state", "music_volume", vol);
-    set_field(music_id, "audio_source", "volume", vol);
 }
 
 fn format_time(seconds) {

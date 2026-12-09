@@ -23,6 +23,7 @@
 import "kit" as kit;
 import "menu_ground" as menu_ground;
 import "quality" as quality;
+import "scene_sound" as scene_sound;
 import "sound" as sound;
 
 // ── Core state ──
@@ -32,6 +33,9 @@ let select_index = 0;
 let paint_index = 0;
 let prev_steer_dir = 0;
 let fade_alpha = 1.0;
+// The sound fades with the picture between scenes (#83): a fade back is
+// owed from on_scene_enter until the first frame not fading out
+let sound_owed = false;
 let scene_entered = true;
 let menu_ui_handle = -1;
 let menu_ui_loaded = false;
@@ -117,6 +121,10 @@ fn on_scene_enter() {
 
     fade_alpha = 1.0;
     scene_entered = true;
+    // The mix comes back with the picture; the race left the music bus at
+    // its own level, and the title's tune plays at the bus's full volume
+    sound_owed = true;
+    set_bus_volume("music", 1.0);
     launch_state = "none";
     launch_timer = 0.0;
     line_burst = 1.0;
@@ -466,8 +474,9 @@ fn on_draw_ui() {
         burst_rays = make_rays(14);
     }
 
-    // ── Transition phases ──
+    // ── Transition phases ── the sound follows the picture (#83)
     let phase = transition_phase();
+    sound_owed = scene_sound::follow(phase, sound_owed, 0.4);
     if phase == "exiting" {
         fade_alpha = transition_progress();
         draw_rect(0.0, 0.0, sw, sh, #{ color: [0.0, 0.0, 0.0, fade_alpha], layer: 30 });
