@@ -35,6 +35,7 @@ engine/target/release/flint render scenes/oval_plus.scene.toml --output test.png
 - `textures/` - `road_*` surfaces from `tools/generate_road_textures.py` (asphalt with curbs and markings, barrier panels, verge grass), applied through `spline_mesh` `texture` / `normal_texture` / `texture_length`
 - `tracks/` - Track recipes: `the_crossroads.track.toml` (branching builder) and `<track>.dress.toml` (set dressing)
 - `tools/` - Asset generators (Python)
+- `web/` - The film play.chaps.dev shows a browser that can't run the game (`kart-race.mp4`, `kart-poster.jpg`; not in the bundle). It is one take of the real Oval Plus race, with its sound (#85). `web/film/kart-race.shots.toml` is the shot list, `kart-race.input.txt` the lap and `seed/` the save it starts from (the High tier, pinned). `python tools/film.py record` records the lap from the autopilot. `check` replays it beside the tape, and the two must match frame for frame. Then `capture --verify` films it twice and `web` cuts the site's 30 fps file and poster. The lap replays open loop, so the pilot's stick and pedals are snapped to values measured through the pad's bindings: an input off by an ulp drifts into another race within seconds. Record again after any change to driving, the AI, the track or the bindings; a `check` or `expect` that fails says so
 - `engine/` - Flint engine (git subtree)
 
 ## Engine Subtree Workflow
