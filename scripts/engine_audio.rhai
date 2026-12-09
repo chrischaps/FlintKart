@@ -11,8 +11,8 @@
 // Every kart: three engine layers crossfaded by RPM. All three agree on one
 // firing pitch, f(rpm) = 45 * 4^rpm Hz, each played at f / its recorded f0
 // (tools/generate_audio.py ENGINE_F0), so the crossfade never sounds like two
-// engines. AI karts add Doppler (pitch rises as they close on the player and
-// drops as they pull away) and a pass-by whoosh when one goes past close.
+// engines. AI karts' layers take the mixer's Doppler (Flint #2075), and a
+// rival going past the player close throws a whoosh that rides its kart.
 //
 // Player only: tyre roll, skid, wind, and the surface layers: off-road
 // rumble, curb rumble strip, and wall scrape. Surface and wall contact come
@@ -48,8 +48,7 @@ let GRID_RIVAL_GAIN = 0.12;
 let RIVAL_RAMP = 2.5;        // seconds from the grid's level to full after GO
 let rival_gain = 0.12;
 
-// AI: Doppler factor and pass-by detection
-let doppler = 1.0;
+// AI: pass-by detection
 let prev_radial = 0.0;
 let passby_cooldown = 0.0;
 
@@ -79,6 +78,14 @@ fn on_init() {
     id_engine_idle = get_entity(prefix + "_engine_idle");
     id_engine_mid = get_entity(prefix + "_engine_mid");
     id_engine_high = get_entity(prefix + "_engine_high");
+
+    // Rivals' engines shift as they pass, by 343 / 80 (sound as if at 80 m/s,
+    // audible at kart speeds); the player's (shared prefab) stays at 0
+    if !is_player {
+        for id in [id_engine_idle, id_engine_mid, id_engine_high] {
+            if id >= 0 { set_field(id, "audio_source", "doppler", 4.2875); }
+        }
+    }
 
     // Tyre, surface and wind loops only for the player kart
     if is_player {
@@ -180,40 +187,32 @@ fn on_update() {
         limiter_phase = 0.0;
     }
 
-    // ── AI: Doppler and pass-by, heard from the player's kart ──
-    let target_doppler = 1.0;
-    if !is_player {
-        let player = get_entity("player_kart");
-        if player >= 0 && race_state == "racing" {
-            let mp = get_position(kart);
-            let pp = get_position(player);
-            let dx = mp["x"] - pp["x"];
-            let dy = mp["y"] - pp["y"];
-            let dz = mp["z"] - pp["z"];
-            let dist = sqrt(dx * dx + dy * dy + dz * dz);
-            if dist > 0.5 {
-                let rvx = get_field(kart, "kart_state", "velocity_x") - get_field(player, "kart_state", "velocity_x");
-                let rvz = get_field(kart, "kart_state", "velocity_z") - get_field(player, "kart_state", "velocity_z");
-                // Positive radial = moving apart. An exaggerated speed of
-                // sound (80 m/s) makes the shift audible at kart speeds.
-                let radial = (rvx * dx + rvz * dz) / dist;
-                target_doppler = clamp(80.0 / (80.0 + radial), 0.8, 1.25);
-
-                // Pass-by: closest approach (closing turns to opening) near
-                // the player, at a real speed difference
-                let rel_speed = sqrt(rvx * rvx + rvz * rvz);
-                passby_cooldown -= dt;
-                if prev_radial < 0.0 && radial >= 0.0 && dist < 7.0 && rel_speed > 4.0 && passby_cooldown <= 0.0 {
-                    let pv = clamp(rel_speed / 18.0, 0.35, 1.0) * 0.55;
-                    play_sound_at("audio/ai_passby.ogg", mp["x"], mp["y"], mp["z"],
-                        #{ volume: pv, pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0, bus: "world" });
-                    passby_cooldown = 1.5;
-                }
-                prev_radial = radial;
+    // ── AI: pass-by whoosh, when a rival goes past the player's kart ──
+    // Closest approach (closing turns to opening) near the player, at a real
+    // speed difference. Velocities are read only within 12 m. The sample's
+    // pitch drop is baked in, so the whoosh takes no Doppler.
+    passby_cooldown -= dt;
+    let player = if is_player || race_state != "racing" { -1 } else { get_entity("player_kart") };
+    let radial = 0.0;
+    if player >= 0 {
+        let mp = get_position(kart);
+        let pp = get_position(player);
+        let dx = mp["x"] - pp["x"];
+        let dz = mp["z"] - pp["z"];
+        let dist = sqrt(dx * dx + (mp["y"] - pp["y"]) * (mp["y"] - pp["y"]) + dz * dz);
+        if dist <= 0.5 { radial = prev_radial; } else if dist < 12.0 {
+            let rvx = get_field(kart, "kart_state", "velocity_x") - get_field(player, "kart_state", "velocity_x");
+            let rvz = get_field(kart, "kart_state", "velocity_z") - get_field(player, "kart_state", "velocity_z");
+            radial = (rvx * dx + rvz * dz) / dist; // positive: moving apart
+            let rel_speed = sqrt(rvx * rvx + rvz * rvz);
+            if prev_radial < 0.0 && radial >= 0.0 && dist < 7.0 && rel_speed > 4.0 && passby_cooldown <= 0.0 {
+                play_sound_on(kart, "audio/ai_passby.ogg", #{ volume: clamp(rel_speed / 18.0, 0.35, 1.0) * 0.55,
+                    pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0, doppler: 0.0, bus: "world" });
+                passby_cooldown = 1.5;
             }
         }
-        doppler = doppler + (target_doppler - doppler) * clamp(6.0 * dt, 0.0, 1.0);
     }
+    prev_radial = radial;
 
     // ── Three-layer engine crossfade ──
     let idle_vol = 1.0 - smoothstep(0.15, 0.35, rpm);
@@ -226,7 +225,7 @@ fn on_update() {
     high_vol = high_vol * 0.65 * gain;
 
     // One firing pitch for all layers: 45 Hz at rest to 180 Hz flat out
-    let fire_hz = 45.0 * exp(rpm * 1.3862944) * doppler;
+    let fire_hz = 45.0 * exp(rpm * 1.3862944);
     let idle_pitch = clamp(fire_hz / 55.0, 0.1, 4.0);
     let mid_pitch = clamp(fire_hz / 88.0, 0.1, 4.0);
     let high_pitch = clamp(fire_hz / 135.0, 0.1, 4.0);
