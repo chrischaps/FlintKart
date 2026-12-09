@@ -188,36 +188,31 @@ fn on_update() {
     }
 
     // ── AI: pass-by whoosh, when a rival goes past the player's kart ──
-    if !is_player {
-        let player = get_entity("player_kart");
-        if player >= 0 && race_state == "racing" {
-            let mp = get_position(kart);
-            let pp = get_position(player);
-            let dx = mp["x"] - pp["x"];
-            let dy = mp["y"] - pp["y"];
-            let dz = mp["z"] - pp["z"];
-            let dist = sqrt(dx * dx + dy * dy + dz * dz);
-            if dist > 0.5 {
-                let rvx = get_field(kart, "kart_state", "velocity_x") - get_field(player, "kart_state", "velocity_x");
-                let rvz = get_field(kart, "kart_state", "velocity_z") - get_field(player, "kart_state", "velocity_z");
-                // Positive radial = moving apart
-                let radial = (rvx * dx + rvz * dz) / dist;
-
-                // Closest approach (closing turns to opening) near the
-                // player, at a real speed difference. The sample's pitch
-                // drop is baked in, so the whoosh takes no Doppler.
-                let rel_speed = sqrt(rvx * rvx + rvz * rvz);
-                passby_cooldown -= dt;
-                if prev_radial < 0.0 && radial >= 0.0 && dist < 7.0 && rel_speed > 4.0 && passby_cooldown <= 0.0 {
-                    let pv = clamp(rel_speed / 18.0, 0.35, 1.0) * 0.55;
-                    play_sound_on(kart, "audio/ai_passby.ogg",
-                        #{ volume: pv, pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0, doppler: 0.0, bus: "world" });
-                    passby_cooldown = 1.5;
-                }
-                prev_radial = radial;
+    // Closest approach (closing turns to opening) near the player, at a real
+    // speed difference. Velocities are read only within 12 m. The sample's
+    // pitch drop is baked in, so the whoosh takes no Doppler.
+    passby_cooldown -= dt;
+    let player = if is_player || race_state != "racing" { -1 } else { get_entity("player_kart") };
+    let radial = 0.0;
+    if player >= 0 {
+        let mp = get_position(kart);
+        let pp = get_position(player);
+        let dx = mp["x"] - pp["x"];
+        let dz = mp["z"] - pp["z"];
+        let dist = sqrt(dx * dx + (mp["y"] - pp["y"]) * (mp["y"] - pp["y"]) + dz * dz);
+        if dist <= 0.5 { radial = prev_radial; } else if dist < 12.0 {
+            let rvx = get_field(kart, "kart_state", "velocity_x") - get_field(player, "kart_state", "velocity_x");
+            let rvz = get_field(kart, "kart_state", "velocity_z") - get_field(player, "kart_state", "velocity_z");
+            radial = (rvx * dx + rvz * dz) / dist; // positive: moving apart
+            let rel_speed = sqrt(rvx * rvx + rvz * rvz);
+            if prev_radial < 0.0 && radial >= 0.0 && dist < 7.0 && rel_speed > 4.0 && passby_cooldown <= 0.0 {
+                play_sound_on(kart, "audio/ai_passby.ogg", #{ volume: clamp(rel_speed / 18.0, 0.35, 1.0) * 0.55,
+                    pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0, doppler: 0.0, bus: "world" });
+                passby_cooldown = 1.5;
             }
         }
     }
+    prev_radial = radial;
 
     // ── Three-layer engine crossfade ──
     let idle_vol = 1.0 - smoothstep(0.15, 0.35, rpm);
