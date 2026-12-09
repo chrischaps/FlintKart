@@ -227,7 +227,7 @@ fn on_draw_ui() {
                 if down != tier {
                     go_to = down;
                     why = if failed_raise {
-                        "the step up didn't hold (" + seen + "); next calm wait " + calm_needed + " s"
+                        "the step up didn't hold, at " + seen + "; next calm wait " + calm_needed + " s"
                     } else {
                         seen + " over the " + ms(budget) + " budget for " + over_count.to_int() + " windows"
                     };
@@ -246,7 +246,7 @@ fn on_draw_ui() {
         } else {
             over_count = 0.0;
             if probe_t > trial {
-                log("[quality] auto " + tier + " held after the step up (" + seen + ")");
+                log("[quality] auto " + tier + " held after the step up, at " + seen);
                 probe_t = -1.0;
             }
             if verdict == "calm" { calm_secs += secs; } else { calm_secs = 0.0; }
@@ -260,8 +260,8 @@ fn on_draw_ui() {
                && quality::step_tier(qt, tier, 1) != tier {
                 pending_up = true;
                 persist_set("auto_raise", true);
-                log("[quality] auto " + tier + ": calm for " + calm_secs.round().to_int() + " s (" + seen +
-                    "); a step up is queued for the pause card or the next grid");
+                log("[quality] auto " + tier + ": calm for " + calm_secs.round().to_int() + " s at " + seen +
+                    "; a step up is queued for the pause card or the next grid");
             }
         }
     }
