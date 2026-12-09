@@ -1,6 +1,7 @@
 """Dress a track: ground, scenery and landmarks from one recipe.
 
     python tools/dress_track.py tracks/oval_plus.dress.toml [--preview]
+    python tools/dress_track.py tracks/*.dress.toml --sound   # the sound stage only
 
 A recipe (`tracks/<track>.dress.toml`) names the scene, its road splines and
 what grows around them. From it this writes:
@@ -25,6 +26,14 @@ what grows around them. From it this writes:
   chase_camera flies the countdown and the finish orbit round them, since
   the dressing has no colliders to raycast. `[camera_stage] reach` and
   `step` in the recipe size it (default 110 m round the line, every 3.5 m).
+- A second block, between `# >>> sound stage` and `# <<< sound stage`: where
+  the track sounds like a place (#82). Each group of grandstands (a
+  `[[place]]` of them) is a placed crowd, `dress_crowd_<n>`, on the `world`
+  bus; each tunnel (a `[[run]]` of a `tunnel_*` prop, or any run with a
+  `room` mix) is a room in `dress_sound_stage`'s `sound_stage`, which
+  sfx.rhai reads to turn the world bus's reverb up inside. The recipe's
+  `[sound]` table tunes both (see sound_stage). `--sound` writes only this
+  block, from the splines and the recipe, in a second.
 
 None of it collides: physics only knows the road and walls, so the dressing
 cannot trap a kart (see the memory note on off-track scenery). Needs numpy,
@@ -50,6 +59,8 @@ import track_lib as tl  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BEGIN = "# >>> set dressing"
 END = "# <<< set dressing"
+SOUND_BEGIN = "# >>> sound stage"
+SOUND_END = "# <<< sound stage"
 
 
 # ── Noise ───────────────────────────────────────────────────────────────
@@ -722,18 +733,124 @@ class Dresser:
             *blocks,
             END,
         ])
-        scene_path = os.path.join(ROOT, self.recipe["scene"])
-        src = open(scene_path, encoding="utf-8").read()
-        if BEGIN in src:
-            a = src.index(BEGIN)
-            b = src.index(END, a) + len(END)
-            src = src[:a] + text + src[b:]
-        else:
-            src = src.rstrip("\n") + "\n\n\n# ============================================================\n" \
-                  "#  SET DRESSING — terrain, scenery, landmarks, lamps\n" \
-                  "# ============================================================\n\n" + text + "\n"
-        open(scene_path, "w", encoding="utf-8", newline="\n").write(src)
+        splice(self.recipe["scene"], BEGIN, END, text, "SET DRESSING — terrain, scenery, landmarks, lamps")
         print(f"  wrote {len(blocks)} entities into {self.recipe['scene']}")
+        write_sound_stage(self.recipe, self.roads, self.name)
+
+
+def splice(scene, begin, end, text, banner):
+    """Put `text` (which opens with `begin` and closes with `end`) in place of
+    the scene's block between those markers, or at its end under `banner`."""
+    scene_path = os.path.join(ROOT, scene)
+    src = open(scene_path, encoding="utf-8").read()
+    if begin in src:
+        a = src.index(begin)
+        b = src.index(end, a) + len(end)
+        src = src[:a] + text + src[b:]
+    else:
+        src = src.rstrip("\n") + "\n\n\n# ============================================================\n" \
+              f"#  {banner}\n" \
+              "# ============================================================\n\n" + text + "\n"
+    open(scene_path, "w", encoding="utf-8", newline="\n").write(src)
+
+
+# ── The sound stage (#82) ───────────────────────────────────────────────
+
+# What the recipe's `[sound]` table can change. The crowd carries far and
+# thin (a rolloff under 1: -60 * r^rolloff dB at r of the way from
+# min_distance to max_distance), so it swells along the stands and is still
+# faintly there round the back. min_distance defaults to the stands' own
+# reach: the farthest point of the group from the road beside its middle,
+# plus `crowd_margin`, so the whole stand is heard at full. A grandstand
+# `[[place]]` can say `crowd = false`, `crowd_volume` or `crowd_min`; a
+# `[[run]]` says `room = false` or `room = <mix>`.
+SOUND_DEFAULTS = {
+    "crowd_volume": 0.26,      # at the stands, about 3 dB over the old everywhere-crowd (0.15)
+    "crowd_max": 500.0,
+    "crowd_rolloff": 0.75,
+    "crowd_margin": 4.0,
+    "crowd_lift": 4.0,         # metres over the road: the middle of the seats
+    "room_mix": 0.35,          # the world bus's reverb inside a tunnel
+}
+
+
+def sound_stage(recipe, roads):
+    """The scene's sound-stage block: a crowd per group of grandstands and a
+    room per tunnel, both from the recipe, so moving either moves its sound."""
+    cfg = dict(SOUND_DEFAULTS)
+    cfg.update(recipe.get("sound", {}))
+    main = roads.samples[0]
+    f2 = lambda v: f"{v:.3f}"
+    lines = []
+    crowds = []
+    for spec in recipe.get("place", []):
+        if spec["prop"] != "grandstand" or spec.get("crowd") is False:
+            continue
+        s = roads.samples[spec.get("spline", 0)]
+        n = spec.get("count", 1)
+        mid = spec["t"] + (n - 1) / 2 * spec.get("step_t", 0.0)
+        pos, fwd, _, _ = s.frame(mid)
+        fl = np.array([fwd[0], 0.0, fwd[2]])
+        fl /= max(np.linalg.norm(fl), 1e-9)
+        right = np.array([-fl[2], 0.0, fl[0]])
+        side, offset = spec.get("side", 1), spec.get("offset", 16.0)
+        p = pos + right * side * offset
+        # half the group's length along the road, out to its last stand's end
+        lo, hi = gp.lodded("grandstand", spec.get("seed", 0)).at(0).bounds()
+        last = spec["t"] + (n - 1) * spec.get("step_t", 0.0)
+        half = Dresser._arc(s, spec["t"], last) / 2 + 0.5 * max(hi[0] - lo[0], hi[2] - lo[2])
+        near = spec.get("crowd_min", math.hypot(half, offset) + cfg["crowd_margin"])
+        k = len(crowds)
+        crowds.append((p, near))
+        lines += [
+            f"[entities.dress_crowd_{k}]",
+            f"[entities.dress_crowd_{k}.transform]",
+            f"position = [{fmt(p[0])}, {fmt(pos[1] + cfg['crowd_lift'])}, {fmt(p[2])}]",
+            f"[entities.dress_crowd_{k}.audio_source]",
+            'file = "audio/crowd_ambient.ogg"',
+            'bus = "world"',
+            "spatial = true",
+            "loop = true",
+            "autoplay = true",
+            f"volume = {f2(spec.get('crowd_volume', cfg['crowd_volume']))}",
+            f"min_distance = {f2(near)}",
+            f"max_distance = {f2(cfg['crowd_max'])}",
+            f"rolloff = {f2(cfg['crowd_rolloff'])}",
+            "",
+        ]
+    rooms = []
+    for spec in recipe.get("run", []):
+        room = spec.get("room", spec["prop"].startswith("tunnel_"))
+        if room is False or spec.get("spline", 0) != 0:
+            continue
+        mix = cfg["room_mix"] if room is True else float(room)
+        # t isn't distance (each control point's segment is an equal share
+        # of it), so the room carries its own metres per t
+        per_t = Dresser._arc(main, spec["t0"], spec["t1"]) / max((spec["t1"] - spec["t0"]) % 1.0, 1e-6)
+        rooms += [spec["t0"], spec["t1"], mix, per_t]
+    lines = [
+        "[entities.dress_sound_stage]",
+        "[entities.dress_sound_stage.sound_stage]",
+        "rooms = [" + ", ".join(f2(v) for v in rooms) + "]",
+        "",
+    ] + lines
+    print(f"  sound stage: {len(crowds)} crowds (min_distance "
+          + ", ".join(f"{near:.0f} m" for _, near in crowds) + f"), {len(rooms) // 4} rooms ("
+          + ", ".join(f"{rooms[i + 3] * ((rooms[i + 1] - rooms[i]) % 1.0):.0f} m" for i in range(0, len(rooms), 4)) + ")")
+    return lines
+
+
+def write_sound_stage(recipe, roads, name):
+    text = "\n".join([
+        f"{SOUND_BEGIN}: generated by tools/dress_track.py from tracks/{name}.dress.toml.",
+        "# Where the track sounds like a place: the crowd at the stands, and",
+        "# the tunnels' room (sfx.rhai). Edit the recipe's [[place]] and [[run]]",
+        "# or [sound], and rerun (--sound writes only this block).",
+        "",
+        *sound_stage(recipe, roads),
+        SOUND_END,
+    ])
+    splice(recipe["scene"], SOUND_BEGIN, SOUND_END, text, "SOUND STAGE — the crowd at the stands, the tunnels' room")
 
 
 def fmt(v):
@@ -766,8 +883,16 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(1)
+    sound_only = "--sound" in sys.argv
     for path in sys.argv[1:]:
         if path.startswith("--"):
+            continue
+        if sound_only:
+            print(f"Sound stage for {path}")
+            with open(path, "rb") as f:
+                recipe = tomllib.load(f)
+            write_sound_stage(recipe, Roads(recipe["roads"]),
+                              os.path.basename(path).replace(".dress.toml", ""))
             continue
         print(f"Dressing {path}")
         d = Dresser(path)

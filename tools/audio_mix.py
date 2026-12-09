@@ -44,7 +44,7 @@ MIX_TABLE = [
     ("curb_rumble.ogg", "surface", 0.45, "engine_audio curb"),
     ("wall_scrape.ogg", "surface", 0.55, "engine_audio wall scrape"),
     ("wind_rush.ogg", "ambience", 0.35, "engine_audio wind at top speed"),
-    ("crowd_ambient.ogg", "ambience", 0.15, "scene snd_crowd"),
+    ("crowd_ambient.ogg", "ambience", 0.26, "dress_track SOUND_DEFAULTS crowd_volume (at the stands; #82)"),
     ("kart_bump.ogg", "impact", 0.80, "sfx kart_bump at strength 1"),
     ("wall_hit.ogg", "impact", 0.85, "sfx wall_hit at strength 1"),
     ("landing_thud.ogg", "impact", 0.60, "sfx kart_landed at strength 1"),
