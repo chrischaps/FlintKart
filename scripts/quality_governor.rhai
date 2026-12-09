@@ -4,9 +4,13 @@
 // frame time and moves the tier (config/quality.toml's order) one step at a
 // time, between the device class's floor and ceiling:
 //
-//   - Frames are judged in windows of `window` seconds by their median, so a
-//     single hitch (a load, a GC, a notification) can't move anything; a
-//     frame over `stall` is not counted at all.
+//   - Frames are judged in windows of `window` seconds by their real frame
+//     rate: the window's seconds over its frames (quality::window_stats).
+//     Paced dt comes in whole refreshes and adds up to the wall clock, so
+//     this is the rate the player saw. (Until #64 it was the median, which
+//     reads one refresh whenever the long frames are fewer than half: a game
+//     at 36 fps looked calm.) A frame over `stall` (a load, a GC) is not
+//     counted at all, and neither is the settle second after GO or a change.
 //   - Over budget (the target frame time × `over`) for `over_windows`
 //     windows in a row: one tier down, now. A stuttering race is worse than
 //     a softer picture, so this one doesn't wait.
@@ -38,7 +42,7 @@ let ready = false;          // set up for this scene
 let on = false;             // the choice is Auto
 let tier = "";              // the tier Auto is running
 let fps = 60.0;
-let budget = 0.0;           // over this median a window is over budget
+let budget = 0.0;           // over this frame time a window is over budget
 let calm_line = 0.0;        // at or under this it is calm
 let floor_t = "";
 let ceil_t = "";
@@ -200,15 +204,16 @@ fn on_draw_ui() {
 
     // ── A window's verdict ──
     if go_to == "" && win_secs >= kn.window - 0.000001 {
-        frames.sort();
-        let median = frames[frames.len() / 2];
+        let st = quality::window_stats(frames, win_secs);
+        let verdict = quality::window_verdict(st, budget, calm_line);
+        let seen = quality::window_text(st);
         let secs = win_secs;
         win_secs = 0.0;
         frames = [];
         windows += 1;
         let trial = kn.window * 2.0 + 0.000001;
 
-        if median > budget {
+        if verdict == "over" {
             calm_secs = 0.0;
             over_count += 1.0;
             let failed_raise = probe_t >= 0.0 && probe_t <= trial;
@@ -222,9 +227,9 @@ fn on_draw_ui() {
                 if down != tier {
                     go_to = down;
                     why = if failed_raise {
-                        "the step up didn't hold (median " + ms(median) + "); next calm wait " + calm_needed + " s"
+                        "the step up didn't hold (" + seen + "); next calm wait " + calm_needed + " s"
                     } else {
-                        "median " + ms(median) + " over the " + ms(budget) + " budget for " + over_count.to_int() + " windows"
+                        seen + " over the " + ms(budget) + " budget for " + over_count.to_int() + " windows"
                     };
                     pending_up = false;
                     persist_remove("auto_raise");
@@ -232,7 +237,7 @@ fn on_draw_ui() {
                 } else {
                     if !floor_said {
                         floor_said = true;
-                        log("[quality] auto at its floor (" + tier + "): median " + ms(median) +
+                        log("[quality] auto at its floor (" + tier + "): " + seen +
                             " is over the " + ms(budget) + " budget; nothing lower to go to");
                     }
                     over_count = 0.0;
@@ -241,21 +246,21 @@ fn on_draw_ui() {
         } else {
             over_count = 0.0;
             if probe_t > trial {
-                log("[quality] auto " + tier + " held after the step up (median " + ms(median) + ")");
+                log("[quality] auto " + tier + " held after the step up (" + seen + ")");
                 probe_t = -1.0;
             }
-            if median <= calm_line { calm_secs += secs; } else { calm_secs = 0.0; }
+            if verdict == "calm" { calm_secs += secs; } else { calm_secs = 0.0; }
             if windows % 5 == 0 {
                 let headroom = if tier == ceil_t { "at its ceiling" }
                                else { "calm " + calm_secs.round().to_int() + " of " + calm_needed + " s" };
-                log("[quality] auto " + tier + ": median " + ms(median) + " (target " + ms(1.0 / fps) +
-                    "), " + headroom);
+                log("[quality] auto " + tier + ": " + seen + "; target " + ms(1.0 / fps) +
+                    ", over " + ms(budget) + ", " + headroom);
             }
             if !pending_up && calm_secs >= calm_needed - 0.000001 && tier != ceil_t
                && quality::step_tier(qt, tier, 1) != tier {
                 pending_up = true;
                 persist_set("auto_raise", true);
-                log("[quality] auto " + tier + ": calm for " + calm_secs.round().to_int() + " s (median " + ms(median) +
+                log("[quality] auto " + tier + ": calm for " + calm_secs.round().to_int() + " s (" + seen +
                     "); a step up is queued for the pause card or the next grid");
             }
         }

@@ -37,7 +37,9 @@ order = ["low", "medium", "high"]
 # Most players never open a settings menu, so Auto is where the game starts.
 # It picks a first tier from gpu_info() (class, then platform), and
 # scripts/quality_governor.rhai moves it while racing: it judges 2 s windows
-# by their median frame time, steps a tier down after `over_windows` windows
+# by their real frame rate (seconds over frames, #64; never the median, which
+# reads one refresh under vsync while up to half the frames are long), steps
+# a tier down after `over_windows` windows
 # over budget (the target frame time and a fifth), and queues a step up after
 # `first_calm` seconds of calm (at or under the target and `calm_margin`).
 # A queued step up waits for the pause card or the next grid, never a race in
