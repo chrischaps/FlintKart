@@ -1,0 +1,13 @@
+[component.sound_stage]
+description = "Where a track's sound changes, for sfx.rhai (#82). Written by tools/dress_track.py from the recipe: the rooms are its tunnels, so moving a tunnel moves its sound. The crowd at the stands is the dressing's own audio_source entities beside it."
+
+[component.sound_stage.fields.rooms]
+type = "array"
+element = "f32"
+default = []
+description = "Rooms on the main road as flat groups of 3: t0, t1 (the spline's parameter, as race_progress.spline_t) and the world bus's reverb mix inside. The room's own sound (feedback, damping) is the scene's [audio.buses.world] reverb"
+
+[component.sound_stage.fields.lap_length]
+type = "f32"
+default = 0.0
+description = "The main road's length in metres, to turn a distance into spline t"
