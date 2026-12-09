@@ -19,6 +19,9 @@ exclude = [
     # play.chaps.dev's film and poster for browsers without WebGPU: served
     # beside the bundle, not inside it (Flint tools/play-site/games.toml).
     "web/**",
+    # The sound playtest's pilot, checks and input (#84): run by `flint
+    # playtest` and tools/audio_mix.py, never by the game.
+    "playtests/**",
 ]
 [late]
 audio = ["**/*.ogg", "**/*.wav", "**/*.mp3", "**/*.flac"]

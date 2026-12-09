@@ -1,0 +1,1073 @@
+{
+ "log": {
+  "countdown_beeps": 3,
+  "countdown_go": 1,
+  "drift_boosts": 1,
+  "final_lap_calls": 1,
+  "finish_calls": 1,
+  "lap_calls": 3,
+  "loudest": {
+   "at": 26.3,
+   "frames_at_full_scale": 0,
+   "peak": 0.928,
+   "peak_db": -0.6
+  },
+  "loudest_bus": {
+   "calls": 0.701,
+   "music": 0.459,
+   "sfx": 1.049,
+   "world": 0.748
+  },
+  "loudest_frame": {
+   "at": 26.3,
+   "buses": {
+    "calls": 0.0,
+    "music": 0.226,
+    "sfx": 1.049,
+    "world": 0.602
+   },
+   "peak": 0.928,
+   "sounds": [
+    {
+     "bus": "sfx",
+     "name": "audio/drift_boost_3.ogg",
+     "peak": 0.596,
+     "placed": false,
+     "who": "sfx"
+    },
+    {
+     "bus": "world",
+     "name": "audio/kart_bump.ogg",
+     "peak": 0.293,
+     "placed": false,
+     "who": "sfx"
+    },
+    {
+     "bus": "world",
+     "name": "audio/wind_rush.ogg",
+     "peak": 0.248,
+     "placed": false,
+     "who": "snd_wind"
+    },
+    {
+     "bus": "music",
+     "name": "audio/race_music.ogg",
+     "peak": 0.226,
+     "placed": false,
+     "who": "snd_music"
+    },
+    {
+     "bus": "world",
+     "name": "audio/engine_high.ogg",
+     "peak": 0.139,
+     "placed": true,
+     "who": "ai4_engine_high"
+    },
+    {
+     "bus": "world",
+     "name": "audio/engine_high.ogg",
+     "peak": 0.116,
+     "placed": true,
+     "who": "ai3_engine_high"
+    },
+    {
+     "bus": "world",
+     "name": "audio/engine_high.ogg",
+     "peak": 0.109,
+     "placed": true,
+     "who": "player_engine_high"
+    },
+    {
+     "bus": "sfx",
+     "name": "audio/drift_tier_3.ogg",
+     "peak": 0.071,
+     "placed": false,
+     "who": "sfx"
+    },
+    {
+     "bus": "world",
+     "name": "audio/ai_passby.ogg",
+     "peak": 0.037,
+     "placed": true,
+     "who": "ai4_audio_ctrl"
+    },
+    {
+     "bus": "world",
+     "name": "audio/crowd_ambient.ogg",
+     "peak": 0.029,
+     "placed": false,
+     "who": "snd_crowd"
+    },
+    {
+     "bus": "world",
+     "name": "audio/tire_roll.ogg",
+     "peak": 0.021,
+     "placed": true,
+     "who": "player_tire_roll"
+    }
+   ],
+   "speed": 22.7
+  },
+  "mix.drift_boost": {
+   "at": 26.017,
+   "buses": {
+    "calls": {
+     "peak_db": -120.0,
+     "rms_db": -120.0
+    },
+    "music": {
+     "peak_db": -7.5,
+     "rms_db": -19.4
+    },
+    "sfx": {
+     "peak_db": 0.4,
+     "rms_db": -14.3
+    },
+    "world": {
+     "peak_db": -4.4,
+     "rms_db": -16.9
+    }
+   },
+   "ears_m": 10.6,
+   "frames": 31,
+   "peak": 0.928,
+   "peak_db": -0.6,
+   "rms_db": -12.9,
+   "seconds": 0.5,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "script",
+     "made_db": -30.6,
+     "name": "audio/ai_passby.ogg",
+     "peak_db": -19.3,
+     "placed": true,
+     "rms_db": -35.3,
+     "share": 0.871,
+     "who": "ai4_audio_ctrl"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -36.5,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -25.2,
+     "placed": false,
+     "rms_db": -36.5,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "sfx",
+     "kind": "script",
+     "made_db": -18.3,
+     "name": "audio/drift_boost_3.ogg",
+     "peak_db": -4.5,
+     "placed": false,
+     "rms_db": -18.8,
+     "share": 0.935,
+     "who": "sfx"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "sfx",
+     "kind": "script",
+     "made_db": -25.0,
+     "name": "audio/drift_tier_3.ogg",
+     "peak_db": -10.5,
+     "placed": false,
+     "rms_db": -25.1,
+     "share": 1.0,
+     "who": "sfx"
+    },
+    {
+     "away_m": 11.3,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -18.5,
+     "placed": true,
+     "rms_db": -25.1,
+     "share": 1.0,
+     "who": "ai3_engine_high"
+    },
+    {
+     "away_m": 8.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -16.7,
+     "placed": true,
+     "rms_db": -23.1,
+     "share": 1.0,
+     "who": "ai4_engine_high"
+    },
+    {
+     "away_m": 10.8,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -18.7,
+     "placed": true,
+     "rms_db": -24.7,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "script",
+     "made_db": -22.1,
+     "name": "audio/kart_bump.ogg",
+     "peak_db": -10.7,
+     "placed": false,
+     "rms_db": -25.6,
+     "share": 0.452,
+     "who": "sfx"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "sfx",
+     "kind": "script",
+     "made_db": -30.5,
+     "name": "audio/position_change.ogg",
+     "peak_db": -17.6,
+     "placed": false,
+     "rms_db": -34.3,
+     "share": 0.419,
+     "who": "sfx"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -19.4,
+     "name": "audio/race_music.ogg",
+     "peak_db": -7.5,
+     "placed": false,
+     "rms_db": -19.4,
+     "share": 1.0,
+     "who": "snd_music"
+    },
+    {
+     "away_m": 10.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -30.4,
+     "name": "audio/tire_roll.ogg",
+     "peak_db": -29.7,
+     "placed": true,
+     "rms_db": -42.3,
+     "share": 1.0,
+     "who": "player_tire_roll"
+    },
+    {
+     "away_m": 10.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -37.2,
+     "name": "audio/tire_skid.ogg",
+     "peak_db": -23.9,
+     "placed": true,
+     "rms_db": -46.0,
+     "share": 1.0,
+     "who": "player_tire_skid"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -22.1,
+     "name": "audio/wind_rush.ogg",
+     "peak_db": -9.1,
+     "placed": false,
+     "rms_db": -22.2,
+     "share": 1.0,
+     "who": "snd_wind"
+    }
+   ],
+   "speed": 22.3
+  },
+  "mix.final_lap": {
+   "at": 58.067,
+   "buses": {
+    "calls": {
+     "peak_db": -3.1,
+     "rms_db": -16.1
+    },
+    "music": {
+     "peak_db": -68.9,
+     "rms_db": -85.3
+    },
+    "sfx": {
+     "peak_db": -2.2,
+     "rms_db": -15.9
+    },
+    "world": {
+     "peak_db": -18.4,
+     "rms_db": -28.8
+    }
+   },
+   "ears_m": 11.0,
+   "frames": 31,
+   "peak": 0.776,
+   "peak_db": -2.2,
+   "rms_db": -15.9,
+   "seconds": 0.5,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -35.3,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -24.2,
+     "placed": false,
+     "rms_db": -35.3,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": 11.4,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -19.3,
+     "placed": true,
+     "rms_db": -25.2,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -18.4,
+     "name": "audio/final_lap.ogg",
+     "peak_db": -7.1,
+     "placed": false,
+     "rms_db": -18.4,
+     "share": 1.0,
+     "who": "sfx"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -19.9,
+     "name": "audio/lap_complete.ogg",
+     "peak_db": -7.0,
+     "placed": false,
+     "rms_db": -20.0,
+     "share": 1.0,
+     "who": "race_manager"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -85.3,
+     "name": "audio/race_music.ogg",
+     "peak_db": -68.9,
+     "placed": false,
+     "rms_db": -85.3,
+     "share": 1.0,
+     "who": "snd_music"
+    },
+    {
+     "away_m": 11.5,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -27.8,
+     "name": "audio/tire_roll.ogg",
+     "peak_db": -28.5,
+     "placed": true,
+     "rms_db": -41.0,
+     "share": 1.0,
+     "who": "player_tire_roll"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -26.0,
+     "name": "audio/wind_rush.ogg",
+     "peak_db": -14.1,
+     "placed": false,
+     "rms_db": -26.1,
+     "share": 1.0,
+     "who": "snd_wind"
+    }
+   ],
+   "speed": 29.5
+  },
+  "mix.finish": {
+   "at": 83.933,
+   "buses": {
+    "calls": {
+     "peak_db": -3.2,
+     "rms_db": -17.1
+    },
+    "music": {
+     "peak_db": -9.0,
+     "rms_db": -21.5
+    },
+    "sfx": {
+     "peak_db": -2.5,
+     "rms_db": -16.9
+    },
+    "world": {
+     "peak_db": -16.4,
+     "rms_db": -29.1
+    }
+   },
+   "ears_m": 8.8,
+   "frames": 89,
+   "peak": 0.837,
+   "peak_db": -1.5,
+   "rms_db": -15.6,
+   "seconds": 0.505,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -35.6,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -23.0,
+     "placed": false,
+     "rms_db": -35.6,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": 8.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -16.8,
+     "placed": true,
+     "rms_db": -23.5,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -22.7,
+     "name": "audio/lap_complete.ogg",
+     "peak_db": -7.0,
+     "placed": false,
+     "rms_db": -24.5,
+     "share": 0.663,
+     "who": "race_manager"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -18.0,
+     "name": "audio/race_finish.ogg",
+     "peak_db": -4.3,
+     "placed": false,
+     "rms_db": -18.0,
+     "share": 1.0,
+     "who": "race_manager"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -21.5,
+     "name": "audio/race_music.ogg",
+     "peak_db": -9.0,
+     "placed": false,
+     "rms_db": -21.5,
+     "share": 1.0,
+     "who": "snd_music"
+    },
+    {
+     "away_m": 8.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -28.7,
+     "name": "audio/tire_roll.ogg",
+     "peak_db": -23.1,
+     "placed": true,
+     "rms_db": -37.0,
+     "share": 1.0,
+     "who": "player_tire_roll"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -31.0,
+     "name": "audio/wind_rush.ogg",
+     "peak_db": -16.8,
+     "placed": false,
+     "rms_db": -31.0,
+     "share": 1.0,
+     "who": "snd_wind"
+    }
+   ],
+   "speed": 26.2
+  },
+  "mix.grid": {
+   "at": 1.0,
+   "buses": {
+    "calls": {
+     "peak_db": -5.0,
+     "rms_db": -20.4
+    },
+    "music": {
+     "peak_db": -13.6,
+     "rms_db": -24.0
+    },
+    "sfx": {
+     "peak_db": -3.2,
+     "rms_db": -19.1
+    },
+    "world": {
+     "peak_db": -8.2,
+     "rms_db": -24.8
+    }
+   },
+   "ears_m": 7.7,
+   "frames": 31,
+   "peak": 0.826,
+   "peak_db": -1.7,
+   "rms_db": -18.0,
+   "seconds": 0.5,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -19.6,
+     "name": "audio/countdown_beep.ogg",
+     "peak_db": -5.0,
+     "placed": false,
+     "rms_db": -20.4,
+     "share": 0.839,
+     "who": "race_manager"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.6,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -23.4,
+     "placed": false,
+     "rms_db": -34.6,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": 7.5,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -32.3,
+     "placed": true,
+     "rms_db": -54.5,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": 6.7,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -26.8,
+     "placed": true,
+     "rms_db": -37.9,
+     "share": 1.0,
+     "who": "ai1_engine_idle"
+    },
+    {
+     "away_m": 11.4,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -30.1,
+     "placed": true,
+     "rms_db": -40.5,
+     "share": 1.0,
+     "who": "ai2_engine_idle"
+    },
+    {
+     "away_m": 10.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -28.8,
+     "placed": true,
+     "rms_db": -40.1,
+     "share": 1.0,
+     "who": "ai3_engine_idle"
+    },
+    {
+     "away_m": 15.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -33.7,
+     "placed": true,
+     "rms_db": -44.8,
+     "share": 1.0,
+     "who": "ai4_engine_idle"
+    },
+    {
+     "away_m": 15.6,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -32.6,
+     "placed": true,
+     "rms_db": -44.4,
+     "share": 1.0,
+     "who": "ai5_engine_idle"
+    },
+    {
+     "away_m": 7.5,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -22.6,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -10.7,
+     "placed": true,
+     "rms_db": -26.7,
+     "share": 1.0,
+     "who": "player_engine_idle"
+    },
+    {
+     "away_m": 7.5,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -20.1,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -13.1,
+     "placed": true,
+     "rms_db": -24.0,
+     "share": 1.0,
+     "who": "player_engine_mid"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -24.0,
+     "name": "audio/race_music.ogg",
+     "peak_db": -13.6,
+     "placed": false,
+     "rms_db": -24.0,
+     "share": 1.0,
+     "who": "snd_music"
+    }
+   ],
+   "speed": 0.2
+  },
+  "mix.lights_out": {
+   "at": 4.033,
+   "buses": {
+    "calls": {
+     "peak_db": -3.1,
+     "rms_db": -18.4
+    },
+    "music": {
+     "peak_db": -9.9,
+     "rms_db": -21.5
+    },
+    "sfx": {
+     "peak_db": -3.4,
+     "rms_db": -17.5
+    },
+    "world": {
+     "peak_db": -12.2,
+     "rms_db": -25.3
+    }
+   },
+   "ears_m": 9.1,
+   "frames": 31,
+   "peak": 0.669,
+   "peak_db": -3.5,
+   "rms_db": -16.1,
+   "seconds": 0.5,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "calls",
+     "kind": "script",
+     "made_db": -18.4,
+     "name": "audio/countdown_go.ogg",
+     "peak_db": -3.1,
+     "placed": false,
+     "rms_db": -18.4,
+     "share": 1.0,
+     "who": "race_manager"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -35.3,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -24.2,
+     "placed": false,
+     "rms_db": -35.3,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": 9.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -26.9,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -19.2,
+     "placed": true,
+     "rms_db": -32.7,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": 9.6,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -25.2,
+     "placed": true,
+     "rms_db": -38.2,
+     "share": 1.0,
+     "who": "ai1_engine_idle"
+    },
+    {
+     "away_m": 4.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -24.3,
+     "placed": true,
+     "rms_db": -36.5,
+     "share": 1.0,
+     "who": "ai2_engine_idle"
+    },
+    {
+     "away_m": 5.8,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -22.9,
+     "placed": true,
+     "rms_db": -36.6,
+     "share": 1.0,
+     "who": "ai3_engine_idle"
+    },
+    {
+     "away_m": 4.1,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -25.7,
+     "placed": true,
+     "rms_db": -38.2,
+     "share": 1.0,
+     "who": "ai4_engine_idle"
+    },
+    {
+     "away_m": 5.2,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -33.5,
+     "name": "audio/engine_idle.ogg",
+     "peak_db": -23.6,
+     "placed": true,
+     "rms_db": -37.8,
+     "share": 1.0,
+     "who": "ai5_engine_idle"
+    },
+    {
+     "away_m": 9.6,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -41.5,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -29.9,
+     "placed": true,
+     "rms_db": -47.1,
+     "share": 1.0,
+     "who": "ai1_engine_mid"
+    },
+    {
+     "away_m": 4.9,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -41.5,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -28.5,
+     "placed": true,
+     "rms_db": -45.3,
+     "share": 1.0,
+     "who": "ai2_engine_mid"
+    },
+    {
+     "away_m": 5.8,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -42.1,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -28.4,
+     "placed": true,
+     "rms_db": -46.2,
+     "share": 1.0,
+     "who": "ai3_engine_mid"
+    },
+    {
+     "away_m": 4.1,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -42.3,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -30.1,
+     "placed": true,
+     "rms_db": -47.7,
+     "share": 1.0,
+     "who": "ai4_engine_mid"
+    },
+    {
+     "away_m": 5.2,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -41.9,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -28.0,
+     "placed": true,
+     "rms_db": -46.7,
+     "share": 1.0,
+     "who": "ai5_engine_mid"
+    },
+    {
+     "away_m": 9.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.3,
+     "name": "audio/engine_mid.ogg",
+     "peak_db": -15.0,
+     "placed": true,
+     "rms_db": -23.9,
+     "share": 1.0,
+     "who": "player_engine_mid"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -21.4,
+     "name": "audio/race_music.ogg",
+     "peak_db": -9.9,
+     "placed": false,
+     "rms_db": -21.5,
+     "share": 1.0,
+     "who": "snd_music"
+    },
+    {
+     "away_m": 9.1,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -45.6,
+     "name": "audio/tire_roll.ogg",
+     "peak_db": -40.4,
+     "placed": true,
+     "rms_db": -54.7,
+     "share": 1.0,
+     "who": "player_tire_roll"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -59.4,
+     "name": "audio/wind_rush.ogg",
+     "peak_db": -44.6,
+     "placed": false,
+     "rms_db": -68.2,
+     "share": 1.0,
+     "who": "snd_wind"
+    }
+   ],
+   "speed": 3.6
+  },
+  "mix.top_speed": {
+   "at": 18.867,
+   "buses": {
+    "calls": {
+     "peak_db": -120.0,
+     "rms_db": -120.0
+    },
+    "music": {
+     "peak_db": -7.7,
+     "rms_db": -19.7
+    },
+    "sfx": {
+     "peak_db": -4.8,
+     "rms_db": -17.0
+    },
+    "world": {
+     "peak_db": -4.8,
+     "rms_db": -17.0
+    }
+   },
+   "ears_m": 10.8,
+   "frames": 31,
+   "peak": 0.695,
+   "peak_db": -3.2,
+   "rms_db": -14.8,
+   "seconds": 0.5,
+   "sounds": [
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -34.7,
+     "name": "audio/crowd_ambient.ogg",
+     "peak_db": -23.4,
+     "placed": false,
+     "rms_db": -34.7,
+     "share": 1.0,
+     "who": "snd_crowd"
+    },
+    {
+     "away_m": 4.1,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -16.0,
+     "placed": true,
+     "rms_db": -23.1,
+     "share": 1.0,
+     "who": "ai3_engine_high"
+    },
+    {
+     "away_m": 9.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -16.6,
+     "placed": true,
+     "rms_db": -23.6,
+     "share": 1.0,
+     "who": "ai4_engine_high"
+    },
+    {
+     "away_m": 11.5,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -18.6,
+     "placed": true,
+     "rms_db": -25.2,
+     "share": 1.0,
+     "who": "ai5_engine_high"
+    },
+    {
+     "away_m": 11.1,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -19.2,
+     "name": "audio/engine_high.ogg",
+     "peak_db": -19.1,
+     "placed": true,
+     "rms_db": -25.0,
+     "share": 1.0,
+     "who": "player_engine_high"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "script",
+     "made_db": -22.8,
+     "name": "audio/kart_bump.ogg",
+     "peak_db": -8.4,
+     "placed": false,
+     "rms_db": -23.1,
+     "share": 0.935,
+     "who": "sfx"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "music",
+     "kind": "source",
+     "made_db": -19.7,
+     "name": "audio/race_music.ogg",
+     "peak_db": -7.7,
+     "placed": false,
+     "rms_db": -19.7,
+     "share": 1.0,
+     "who": "snd_music"
+    },
+    {
+     "away_m": 11.2,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -27.5,
+     "name": "audio/tire_roll.ogg",
+     "peak_db": -27.9,
+     "placed": true,
+     "rms_db": -40.1,
+     "share": 1.0,
+     "who": "player_tire_roll"
+    },
+    {
+     "away_m": 11.2,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -54.3,
+     "name": "audio/tire_skid.ogg",
+     "peak_db": -46.6,
+     "placed": true,
+     "rms_db": -65.1,
+     "share": 1.0,
+     "who": "player_tire_skid"
+    },
+    {
+     "away_m": -1.0,
+     "bus": "world",
+     "kind": "source",
+     "made_db": -26.4,
+     "name": "audio/wind_rush.ogg",
+     "peak_db": -13.5,
+     "placed": false,
+     "rms_db": -26.4,
+     "share": 1.0,
+     "who": "snd_wind"
+    }
+   ],
+   "speed": 29.4
+  },
+  "player_finish_time": 79.9
+ }
+}

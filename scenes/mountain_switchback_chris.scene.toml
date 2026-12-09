@@ -85,6 +85,11 @@ template = "kart"
 prefix = "player"
 [prefabs.player.overrides.kart.transform]
 position = [-1.5, 1.0, 5]
+# The engine's chase camera follows the player's kart (Flint #1631);
+# chase_camera.rhai shapes it and has the start and finish shots
+[prefabs.player.overrides.kart.chase_camera]
+distance = 8.0
+
 [prefabs.player.overrides.kart.racer_info]
 name = "YOU"
 color_r = 0.9
