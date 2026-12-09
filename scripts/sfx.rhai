@@ -14,11 +14,11 @@
 // surfaces, wall scrape) are in engine_audio.rhai.
 //
 // Mix: player sounds play flat (no spatial falloff, it is always near the
-// camera); other karts' sounds play at their position. Volumes are the mix
-// table in tools/audio_mix.py. Buses (#79): the world's sounds (impacts,
-// rivals' boosts) go through emit() onto `world`; the cues told to the
-// player (drift tiers, their own boost, a place gained, the final lap) stay
-// on sfx, clear at any speed.
+// camera); other karts' sounds play at their position, at half the volume
+// of the player's own. tools/audio_mix.py measures the mix. Buses (#79):
+// the world's sounds (impacts, rivals' boosts) go through emit() onto
+// `world`; the cues told to the player (drift tiers, their own boost, a
+// place gained, the final lap) stay on sfx, clear at any speed.
 
 let player = -1;
 let karts = [];
@@ -38,6 +38,14 @@ let touching = #{};       // "a:b" -> true while two karts overlap
 
 // Player-only race moments
 let prev_position = -1;
+// A rival's impact against the player's own: half the volume (-6 dB), as a
+// rival's boost is half of yours
+let RIVAL_IMPACT = 0.5;
+// A place gained chimes once until it has rung out (the file is 0.45 s):
+// in a pack the place flickers, and three chimes at once over a kart bump
+// took the mix past full scale (FlintKart #84, playtests/sound.rhai)
+let POSITION_CHIME_GAP = 0.6;
+let position_chimed_at = -10.0;
 let prev_lap = -1;
 let final_lap_played = false;
 let music_pitch = 1.0;
@@ -49,6 +57,9 @@ fn on_event(name, data) {
         if "x" in data { t.x = data.x; t.y = data.y; t.z = data.z; }
         if "strength" in data { t.strength = data.strength; }
         if "tier" in data { t.tier = data.tier; }
+        // A bump is fired once a pair, by the kart with the lower id: it is
+        // the player's own when the player is either one
+        if "other" in data { t.other = data.other; }
         pending.push(t);
     } else if name == "final_lap" {
         pending.push(#{ kind: "final_lap", kart: data.kart, x: 0.0, y: 0.0, z: 0.0, strength: 1.0, tier: 0 });
@@ -174,8 +185,9 @@ fn on_update() {
     if race_state == "racing" {
         if has_component(player, "race_position") {
             let pos = get_field(player, "race_position", "position");
-            if prev_position > 0 && pos < prev_position {
+            if prev_position > 0 && pos < prev_position && now - position_chimed_at >= POSITION_CHIME_GAP {
                 play_sound("audio/position_change.ogg", 0.5, random_range(0.97, 1.03));
+                position_chimed_at = now;
             }
             prev_position = pos;
         }
@@ -193,7 +205,7 @@ fn on_update() {
     let pi = 0;
     while pi < pending.len() {
         let t = pending[pi];
-        let mine = t.kart == player;
+        let mine = t.kart == player || ("other" in t && t.other == player);
         let key = t.kind + ":" + t.kart;
         let fresh = !(key in last_played) || now - last_played[key] > 0.25;
         if t.kind == "final_lap" {
@@ -204,12 +216,23 @@ fn on_update() {
             last_played[key] = now;
             let pitch = random_range(0.95, 1.05);
             let s = clamp(t.strength, 0.0, 1.0);
+            // Rivals' knocks are the race going on round you: kept behind
+            // your own, as their boosts are. A pile-up's knocks near the
+            // camera, over the pack's engines, took the mix past full scale
+            // (#84, playtests/sound.rhai)
+            let v = if mine { 1.0 } else { RIVAL_IMPACT };
+            // Your hardest knock and wall hit peak at 0.6 of full scale
+            // (each file's peak times its volume at strength 1), where the
+            // boosts, item hits and calls already sit: the music and the
+            // engines play on top and the mixer has no limiter. At 0.8 and
+            // 0.85 they peaked at 0.78 and 0.91, and a wall hit over the
+            // music went past full scale on the Mountain (#84)
             if t.kind == "kart_bump" {
-                emit(mine, "audio/kart_bump.ogg", 0.35 + 0.45 * s, pitch + (0.5 - s) * 0.15, t);
+                emit(mine, "audio/kart_bump.ogg", (0.27 + 0.35 * s) * v, pitch + (0.5 - s) * 0.15, t);
             } else if t.kind == "wall_hit" {
-                emit(mine, "audio/wall_hit.ogg", 0.35 + 0.5 * s, pitch, t);
+                emit(mine, "audio/wall_hit.ogg", (0.23 + 0.33 * s) * v, pitch, t);
             } else if t.kind == "kart_landed" {
-                emit(mine, "audio/landing_thud.ogg", 0.25 + 0.35 * s, pitch, t);
+                emit(mine, "audio/landing_thud.ogg", (0.25 + 0.35 * s) * v, pitch, t);
             } else if t.kind == "drift_tier" && mine && t.tier >= 1 && t.tier <= 3 {
                 play_sound("audio/drift_tier_" + t.tier + ".ogg", 0.4 + 0.05 * t.tier);
             } else if t.kind == "drift_boost" && t.tier >= 1 && t.tier <= 3 {
