@@ -1,0 +1,36 @@
+# The film play.chaps.dev shows a browser that can't run the game (#85):
+# web/kart-race.mp4 and its poster, web/kart-poster.jpg.
+#
+# One take of the real Oval Plus race, from the lights to the second lap,
+# driven by kart-race.input.txt: the autopilot's lap played back on the pad
+# (`python tools/film.py record` writes it). `flint capture` steps it on the
+# game clock, so the take has the race's own sound, engines, drifts, the
+# item and the music, and filming it again gives the same frames and samples.
+#
+#   python tools/film.py capture --verify   # this list, twice, compared; and the mp4
+#   python tools/film.py web                # the take, sized for the site
+#
+# Run from the repository root: the take's flags below are from there.
+
+[capture]
+title = "FlintKart: a race at Oval Plus"
+fps = 60
+width = 1280
+height = 720
+out = "../../build/film/takes"
+# A save of its own, copied fresh from web/film/seed/ before each run
+# (film.py capture does): the High tier, pinned. The player's own save
+# would film at whatever tier Auto had settled on, and with their volumes.
+# The whole mix at a quarter (-12 dB): at the game's own level the lights
+# going out reach +6.7 dB over full scale and the mixer clamps them (and the
+# scene's first 4 ms hold a +11 dB load click). At a quarter nothing clamps;
+# film.py web gives the race back its level, its loudest moment at -1 dBFS.
+args = ["--save-dir", "build/film/save", "--sfx-volume", "0.25", "--music-volume", "0.25"]
+
+[[shot]]
+id = "kart-race"
+title = "Oval Plus, the lights to lap two"
+notes = "The take is 60 fps, as the game steps; film.py web makes the site's 30 fps cut."
+scene = "../../scenes/oval_plus.scene.toml"
+seconds = 38.0
+input = "kart-race.input.txt"
