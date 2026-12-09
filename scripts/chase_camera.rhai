@@ -1,18 +1,30 @@
-// chase_camera.rhai — Chase camera, race cinematography and game feel
+// chase_camera.rhai — Race cinematography and game feel, over the engine's
+// chase camera
 //
-// Racing: follows the player kart from behind, looking slightly ahead.
-//   Speed pulls the camera back and widens the FOV, drifts swing it out and
-//   roll it with the slide, and every boost lands a short FOV kick.
-//   Hold look_back (C key) to swing the camera to face behind the kart.
+// Racing: the engine's chase camera (the vehicle package's `chase_camera`
+//   on the player's kart, Flint #1631) follows the kart from behind,
+//   looking slightly ahead, once a physics step. Speed pulls it back and
+//   widens the FOV there, it leans into the steering, and look_back (C key)
+//   swings it round. This script shapes it each frame through the
+//   component's modifiers: drifts swing it out (`offset`) and roll it with
+//   the slide (`roll`), boosts and the brake widen and narrow it
+//   (`fov_bonus`), every boost lands a short FOV kick (`fov_kick`), and
+//   impacts shake it (`shake`). Its tuning is the component's, on the kart
+//   prefab.
 // Impacts add trauma (0-1), fed by the glow-up contract events (wall_hit,
 //   kart_bump, kart_landed, item_hit, shield_break) and by spinouts.
 //   Trauma is held by max, never summed, so a pile-up or a scrape along a
 //   wall can't pin it at full. Shake is trauma squared, offset in the
 //   camera's own right/up plane at 4.7-7.3 Hz, slow enough that every wobble
 //   is sampled at 60 fps.
-// Countdown: a flyover that sweeps from in front of the grid round to the chase spot by GO.
-// Finished: swings round to a low orbit of the player's kart with shallow
-//   depth of field, while race_manager plays the finish in slow motion.
+// Countdown: a flyover that sweeps from in front of the grid round to the
+//   chase spot by GO, where the engine camera has been waiting.
+// Finished: swings out from where the engine camera was round to a low
+//   orbit of the player's kart with shallow depth of field, while
+//   race_manager plays the finish in slow motion.
+// Both are this script's shots: it sets the camera itself and writes
+//   `chase_camera.release` each frame, so the engine camera hands over the
+//   shot and the listener, and keeps following, ready to take over.
 // Both keep the kart in sight. The set dressing has no colliders, so
 //   dress_track.py leaves a camera_stage round the start/finish line: boxes
 //   round the gantry legs, pillars, trees and stands, and the ground's
@@ -22,21 +34,21 @@
 //   to it, a little early so it never pops.
 //   The orbit swings round on the road's side of the kart and pulls in
 //   (quickly) whenever the line to the kart is blocked, easing back out after.
-// A respawn or restart cuts, with a soft flash, instead of dragging the
-//   camera across the map.
+// A respawn or restart cuts (the engine camera does), with a soft flash,
+//   instead of dragging the camera across the map.
 // reduce_motion (persisted by settings) scales shake, kicks, roll, radial
-//   blur and chromatic aberration to zero.
+//   blur and chromatic aberration to zero, and the engine camera's
+//   steering lean (`steer_roll`) with them.
 
-// Camera tuning
-let follow_distance = 8.0;
-let height_offset = 4.0;
-let look_ahead = 4.0;
-let smooth_speed = 5.0;
-let transition_speed = 8.0;
-let speed_pullback = 1.2;    // extra metres behind the kart at top speed
-let speed_drop = 0.5;        // metres lower at top speed
+let prev_motion = -1.0;      // the reduce_motion last handed to steer_roll
+let ears_on_shot = false;    // whether the listener is on this script's camera
+// Where the flyover lands off the engine camera's own spot (x right, y up,
+// z further back): the engine camera waits there through the countdown and
+// eases out of it after GO, so the hand-over doesn't pop where the stage
+// pulled the landing in
+let hand_off = [0.0, 0.0, 0.0];
 
-// Persistent camera state
+// This script's shots (the flyover, the finish orbit)
 let cam_x = 0.0;
 let cam_y = 5.0;
 let cam_z = 10.0;
@@ -353,9 +365,14 @@ fn on_update() {
     let kart_speed = get_field(kart_id, "kart_state", "speed");
     let max_speed = get_field(kart_id, "vehicle", "top_speed");
 
+    // The engine's chase camera's own spot, which the start-line flyover
+    // lands on and the finish orbit swings out from
+    let follow_distance = get_field(kart_id, "chase_camera", "distance");
+    let height_offset = get_field(kart_id, "chase_camera", "height");
+    let look_ahead = get_field(kart_id, "chase_camera", "look_ahead");
+
     // Follow the direction of travel, not the body: in a drift the body
-    // turns up to ~40 degrees off it, and a camera behind the body ends up
-    // out over the inside of the corner
+    // turns up to ~40 degrees off it
     let travel_yaw = yaw;
     if has_component(kart_id, "drift_state") {
         travel_yaw = yaw + get_field(kart_id, "drift_state", "drift_angle");
@@ -370,6 +387,11 @@ fn on_update() {
 
     // reduce_motion: 0 turns off shake, kicks, roll and blur
     let motion = if persist_get("reduce_motion") == true { 0.0 } else { 1.0 };
+    if motion != prev_motion {
+        // The engine camera's lean into the steering goes with them
+        set_field(kart_id, "chase_camera", "steer_roll", 0.012 * motion);
+        prev_motion = motion;
+    }
 
     let abs_speed = abs(kart_speed);
     let speed_ratio = clamp(abs_speed / max_speed, 0.0, 1.0);
@@ -386,17 +408,23 @@ fn on_update() {
         if fe != () { finish_elapsed = fe; }
     }
     let finishing = race_state == "finished" && finish_elapsed >= 0.0;
+    // The start-line flyover and the finish orbit are this script's shots;
+    // the race between is the engine's chase camera
+    let our_shot = race_state == "countdown" || finishing;
     let looking_back = is_action_pressed("look_back") && race_state == "racing";
 
-    // Direction sign: +1 = normal (behind kart), -1 = rear-view (in front of kart)
-    let dir = if looking_back { -1.0 } else { 1.0 };
-    let speed = if looking_back { transition_speed } else { smooth_speed };
+    // The ears go with the shot: on this script's camera for the flyover and
+    // the finish orbit, back on the engine camera's eye for the race
+    // (Flint #2098). Released, the engine camera places no eye, but saying
+    // so keeps the listener off the chase spot whatever the frame order
+    if our_shot != ears_on_shot {
+        set_listener_to_camera(our_shot);
+        ears_on_shot = our_shot;
+    }
 
-    // ── Cut detection: a kart that moved further than it could drive was
-    // respawned or reset, so the camera cuts rather than flying there ──
+    // ── Cut detection, for the flash: a kart that moved further than it
+    // could drive was respawned or reset (the engine camera cuts itself) ──
     let jumped = !have_prev;
-    let vel_x = 0.0;
-    let vel_z = 0.0;
     if have_prev {
         let jx = kx - prev_kx;
         let jy = ky - prev_ky;
@@ -404,9 +432,6 @@ fn on_update() {
         if sqrt(jx * jx + jy * jy + jz * jz) > 6.0 + abs_speed * dt * 3.0 {
             jumped = true;
             if race_state != "countdown" && flash < 0.7 { flash = 0.7; }
-        } else {
-            vel_x = kart_vel.x;
-            vel_z = kart_vel.z;
         }
     }
     prev_kx = kx;
@@ -575,6 +600,15 @@ fn on_update() {
             }
         }
 
+        // Where it will land, off the engine camera's spot: at GO the line
+        // is the chase spot's (fly_offset at 1), kept and lifted as the
+        // plan's last step says
+        if fly_plan.len() > 1 {
+            let land = fly_plan[fly_plan.len() - 1];
+            hand_off = [0.0, (1.0 - land[0]) * (1.0 - height_offset) + land[1] * land[0],
+                        -follow_distance * (1.0 - land[0])];
+        }
+
         // Out along the line from the kart, as far as the plan keeps
         cam_x = kx + off[0] * keep;
         cam_y = ky + 1.0 + (off[1] + lift - 1.0) * keep;
@@ -586,7 +620,8 @@ fn on_update() {
         tgt_y = ky + 1.0;
         tgt_z = kz + fwd_z * aim;
 
-        target_fov = lerp(50.0, 60.0, e);
+        // Lands on the engine camera's field of view at rest by GO
+        target_fov = lerp(50.0, get_field(kart_id, "chase_camera", "fov"), e);
         current_fov = target_fov;
         drift_dist_offset = 0.0;
         drift_lateral_offset = 0.0;
@@ -600,6 +635,14 @@ fn on_update() {
         if prev_race_state != "finished" {
             if flash < 0.45 { flash = 0.45; }
             fov_kick_target = 10.0;
+
+            // Out from where the engine camera had it
+            let at = get_camera_position();
+            cam_x = at.x;
+            cam_y = at.y;
+            cam_z = at.z;
+            current_fov = get_field(kart_id, "chase_camera", "fov")
+                + speed_ratio * get_field(kart_id, "chase_camera", "fov_speed");
 
             // Swing round the side the road is on, unless the other side's
             // arc is clearly the more open
@@ -689,61 +732,10 @@ fn on_update() {
         let fdy = ky - cam_y;
         let fdz = kz - cam_z;
         dof_focus = sqrt(fdx * fdx + fdy * fdy + fdz * fdz);
-    } else {
-        let effective_distance = follow_distance + drift_dist_offset + speed_ratio * speed_pullback;
-
-        // Ideal camera position
-        let ideal_x = kx - fwd_x * effective_distance * dir + right_x * drift_lateral_offset;
-        let ideal_y = ky + height_offset - speed_ratio * speed_drop;
-        let ideal_z = kz - fwd_z * effective_distance * dir + right_z * drift_lateral_offset;
-
-        // Smooth chase toward the ideal position (a cut snaps). Chasing a point
-        // moving at v with rate k trails it by v/k (~6 m at top speed, enough
-        // for the pack behind to drive between camera and kart), so aim ahead
-        // by most of that: turns stay smooth, the straight-line lag mostly goes.
-        // Worked as each point's place beside the kart, easing toward where it
-        // settles behind a kart at this speed: the same at any frame rate. (The
-        // 1/60 keeps the framing, which was tuned on the old per-frame lerp.)
-        let lead = 0.7 / speed;
-        let settle = lead - 1.0 / speed + 1.0 / 60.0;
-        let t = if jumped { 1.0 } else { 1.0 - exp(-speed * dt) };
-        cam_x = kx + lerp(cam_x - drawn.x, ideal_x - kx + vel_x * settle, t);
-        cam_y = lerp(cam_y, ideal_y, t);
-        cam_z = kz + lerp(cam_z - drawn.z, ideal_z - kz + vel_z * settle, t);
-
-        // Look-at target
-        tgt_x = kx + lerp(tgt_x - drawn.x, fwd_x * look_ahead * dir + vel_x * settle, t);
-        tgt_y = lerp(tgt_y, ky + 1.0, t);
-        tgt_z = kz + lerp(tgt_z - drawn.z, fwd_z * look_ahead * dir + vel_z * settle, t);
-
-        // Base FOV widens with speed: 62 at rest → 78 at max
-        target_fov = 62.0 + speed_ratio * 16.0;
-
-        // Held boost widens a little more; the kick above does the punch
-        if drift_state == "boost" {
-            let boost_fov = 3.0;
-            if boost_tier >= 2 { boost_fov = 4.0; }
-            if boost_tier >= 3 { boost_fov = 6.0; }
-            target_fov = target_fov + boost_fov;
-        }
-        if item_boost_on {
-            target_fov = target_fov + 4.0;
-        }
-
-        // Brake narrowing
-        let braking = get_field(kart_id, "kart_visual_state", "braking");
-        if braking && abs_speed > 5.0 {
-            target_fov = target_fov - 3.0;
-        }
-
-        // Lean into drifts, and a whisper of steering at speed
-        let steer = get_field(kart_id, "kart_visual_state", "steering");
-        if steer == () { steer = 0.0; }
-        roll_target = (drift_roll - steer * speed_ratio * 0.012) * motion;
-        if looking_back { roll_target = 0.0; }
     }
 
-    // Smooth FOV transitions (fast attack, slower release)
+    // Smooth FOV transitions (fast attack, slower release): this script's
+    // shots; the engine camera eases its own
     let fov_lerp = if target_fov > current_fov { 6.0 } else { 3.0 };
     current_fov = current_fov + (target_fov - current_fov) * clamp(fov_lerp * dt, 0.0, 1.0);
 
@@ -763,16 +755,6 @@ fn on_update() {
     let shake_right = n1 * 0.5 * amp;     // metres
     let shake_up = n2 * 0.35 * amp;       // metres
     let shake_roll = n3 * 0.05 * amp;     // radians, ~3 degrees at full trauma
-
-    let view_x = tgt_x - cam_x;
-    let view_z = tgt_z - cam_z;
-    let view_h = sqrt(view_x * view_x + view_z * view_z);
-    let cr_x = 0.0;
-    let cr_z = 0.0;
-    if view_h > 0.001 {
-        cr_x = -view_z / view_h;
-        cr_z = view_x / view_h;
-    }
 
     // ── Post-Processing Overrides ──
     let slowmo = finishing && finish_elapsed < 2.0;
@@ -891,6 +873,16 @@ fn on_update() {
     set_audio_lowpass(audio_cutoff);
 
     // ── Occlusion Fading — fade track chunks that block camera view ──
+    // From this script's shot, or where the engine camera was last frame
+    let eye_x = cam_x;
+    let eye_y = cam_y;
+    let eye_z = cam_z;
+    if !our_shot {
+        let at = get_camera_position();
+        eye_x = at.x;
+        eye_y = at.y;
+        eye_z = at.z;
+    }
 
     // Initialize chunk tracking on first frame
     if !chunks_initialized {
@@ -906,9 +898,9 @@ fn on_update() {
 
     if chunk_ids.len() > 0 {
         // Direction from camera to kart
-        let dx = kx - cam_x;
-        let dy = ky - cam_y;
-        let dz = kz - cam_z;
+        let dx = kx - eye_x;
+        let dy = ky - eye_y;
+        let dz = kz - eye_z;
         let player_dist = sqrt(dx * dx + dy * dy + dz * dz);
 
         if player_dist > 0.5 {
@@ -931,13 +923,13 @@ fn on_update() {
             let ri = 0;
             while ri < 4 {
                 let rtgt = ray_targets[ri];
-                let rdx = rtgt[0] - cam_x;
-                let rdy = rtgt[1] - cam_y;
-                let rdz = rtgt[2] - cam_z;
+                let rdx = rtgt[0] - eye_x;
+                let rdy = rtgt[1] - eye_y;
+                let rdz = rtgt[2] - eye_z;
                 let rd = sqrt(rdx * rdx + rdy * rdy + rdz * rdz);
                 if rd > 0.1 {
                     let rinv = 1.0 / rd;
-                    let hit = raycast(cam_x, cam_y, cam_z, rdx * rinv, rdy * rinv, rdz * rinv, rd);
+                    let hit = raycast(eye_x, eye_y, eye_z, rdx * rinv, rdy * rinv, rdz * rinv, rd);
                     if hit != () {
                         if hit.distance < rd - 0.5 {
                             let hit_ent = hit.entity;
@@ -986,11 +978,49 @@ fn on_update() {
 
     prev_race_state = race_state;
 
-    // Apply camera with shake offset
-    set_camera_position(cam_x + cr_x * shake_right, cam_y + shake_up, cam_z + cr_z * shake_right);
-    set_camera_target(tgt_x, tgt_y, tgt_z);
-    set_camera_fov(current_fov + fov_kick * motion);
-    set_camera_roll(cam_roll + shake_roll);
+    if race_state != "countdown" {
+        let fade = exp(-4.0 * dt);
+        hand_off = [hand_off[0] * fade, hand_off[1] * fade, hand_off[2] * fade];
+    }
+    if our_shot {
+        // This script has the shot: the engine camera hands it over for the
+        // frame (and the listener with it), and keeps following
+        set_field(kart_id, "chase_camera", "release", true);
+        set_field(kart_id, "chase_camera", "offset", hand_off);
+        let view_x = tgt_x - cam_x;
+        let view_z = tgt_z - cam_z;
+        let view_h = sqrt(view_x * view_x + view_z * view_z);
+        let cr_x = 0.0;
+        let cr_z = 0.0;
+        if view_h > 0.001 {
+            cr_x = -view_z / view_h;
+            cr_z = view_x / view_h;
+        }
+        set_camera_position(cam_x + cr_x * shake_right, cam_y + shake_up, cam_z + cr_z * shake_right);
+        set_camera_target(tgt_x, tgt_y, tgt_z);
+        set_camera_fov(current_fov + fov_kick * motion);
+        set_camera_roll(cam_roll + shake_roll);
+    } else {
+        // The race: the engine's chase camera, shaped by its modifiers for
+        // this frame. The drift swings it out and leans it, boosts and the
+        // brake widen and narrow it, the kick punches it, impacts shake it
+        let fov_bonus = 0.0;
+        if drift_state == "boost" {
+            let boost_fov = 3.0;
+            if boost_tier >= 2 { boost_fov = 4.0; }
+            if boost_tier >= 3 { boost_fov = 6.0; }
+            fov_bonus += boost_fov;
+        }
+        if item_boost_on { fov_bonus += 4.0; }
+        let braking = get_field(kart_id, "kart_visual_state", "braking");
+        if braking && abs_speed > 5.0 { fov_bonus -= 3.0; }
+        set_field(kart_id, "chase_camera", "offset",
+                  [drift_lateral_offset + hand_off[0], hand_off[1], drift_dist_offset + hand_off[2]]);
+        set_field(kart_id, "chase_camera", "roll", if looking_back { 0.0 } else { drift_roll * motion });
+        set_field(kart_id, "chase_camera", "fov_bonus", fov_bonus);
+        set_field(kart_id, "chase_camera", "fov_kick", fov_kick * motion);
+        set_field(kart_id, "chase_camera", "shake", [shake_right, shake_up, shake_roll]);
+    }
 }
 
 fn on_draw_ui() {
