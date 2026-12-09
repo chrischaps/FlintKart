@@ -14,6 +14,12 @@ version = "1.0"
 description = "Title screen and track selection menu"
 input_config = "config/input.toml"
 
+# The world bus (FlintKart #79), for the display kart's engine layers: the
+# kart prefab plays them on it. Declared here too, so the title screen starts
+# from an open, full bus whatever a race left.
+[audio.buses.world]
+parent = "sfx"
+
 [post_process]
 bloom_enabled = true
 bloom_intensity = 0.12

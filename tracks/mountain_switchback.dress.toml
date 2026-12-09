@@ -110,6 +110,9 @@ t0 = 0.525
 t1 = 0.555
 every = 2.4
 side = 0
+# a room (#82): the world bus's reverb mix under the shed. Timber and snow
+# deaden it, so a little drier than the rock tunnel at Lighthouse Bay
+room = 0.42
 
 [[run]]
 prop = "flag"

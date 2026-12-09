@@ -5,7 +5,10 @@ generate_item_audio.py — Synthesize FlintKart's item sounds.
 Built from tools/audio_synth.py in the same toy-box voice as
 generate_audio.py: items are springs, bubbles, bells and pops rather than
 weapons. Each file is mastered to a loudness target (audio_synth.MIX), so
-item_manager.rhai's play_sound volumes set the mix.
+item_manager.rhai's play_sound volumes set the mix. item_projectile_fly.ogg
+is the one loop: each race scene's proj_N audio_source plays it in flight.
+
+Usage, one sound: python tools/generate_item_audio.py projectile_fly
 
 Usage:
     pip install numpy scipy soundfile
@@ -17,6 +20,7 @@ import numpy as np
 from audio_synth import (
     SR, rng, t_axis, lowpass, highpass, bandpass, svf_sweep, env_ad,
     fade_edges, fm_bell, marimba, place, soft_clip, simple_reverb, write,
+    spectral_noise, band_shape,
 )
 from generate_audio import note, brass
 
@@ -79,6 +83,24 @@ def gen_projectile_fire():
     write("item_projectile_fire.ogg", fade_edges(thwoop * 0.8 + puff * 0.6), "whoosh")
 
 
+def gen_projectile_fly():
+    """A projectile in flight, looped on it in the world: a spinning top's
+    buzz fluttering at its rotor rate, a warbling whistle on top for the
+    Doppler to bend, and air past it. Heard rising as a shot closes from
+    behind, falling as one leaves. One second, every partial and every
+    wobble a whole number of hertz, the air coloured in the frequency
+    domain, so the loop has no seam."""
+    n = SR
+    t = np.arange(n) / SR
+    rotor = 0.55 + 0.45 * (0.5 + 0.5 * np.sin(2 * np.pi * 14 * t))
+    buzz = sum(np.sin(2 * np.pi * k * 165 * t) / k ** 1.1 for k in range(1, 12))
+    whistle = np.sin(2 * np.pi * 1320 * t + 0.9 * np.sin(2 * np.pi * 7 * t))
+    whistle += 0.35 * np.sin(2 * np.pi * 1980 * t + 1.2 * np.sin(2 * np.pi * 7 * t))
+    air = spectral_noise(n, band_shape(1800, 6500, 3.0), 261)
+    x = buzz * 0.32 * rotor + whistle * 0.28 + air * 0.45 * rotor
+    write("item_projectile_fly.ogg", x, "loop")
+
+
 def gen_projectile_hit():
     """Projectile lands: a round boom, a crackle, confetti-like debris."""
     t = t_axis(1.0)
@@ -135,11 +157,17 @@ def gen_spinout():
 
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1:
+        for name in sys.argv[1:]:
+            globals()["gen_" + name]()
+        sys.exit(0)
     print("Generating item audio...")
     gen_item_collect()
     gen_shield_activate()
     gen_shield_break()
     gen_projectile_fire()
+    gen_projectile_fly()
     gen_projectile_hit()
     gen_trap_drop()
     gen_trap_trigger()

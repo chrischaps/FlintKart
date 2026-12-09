@@ -22,6 +22,21 @@ version = "1.0"
 description = "Branching track: The Crossroads"
 input_config = "config/input.toml"
 
+# The world's own bus (FlintKart #79): what the race makes plays on it, under
+# sfx: the engines, tyres, surfaces, wind, crowd and impacts. chase_camera
+# muffles it with speed and hud fades it out under the pause card; the music,
+# the race calls and the UI stay clear. A scene's bus goes with the scene, so
+# nothing set on it follows the player to the menu.
+# It gives way to the race calls: a call's first peak (GO's is 37 ms in) lands
+# on a world already down, so lights out stays under full scale.
+[audio.buses.world]
+parent = "sfx"
+duck = { under = "calls", by_db = -6, attack = 0.03, release = 0.6 }
+
+# The race calls: the countdown, a lap, the final lap and the finish.
+[audio.buses.calls]
+parent = "sfx"
+
 [post_process]
 bloom_enabled = true
 bloom_intensity = 0.05
@@ -349,6 +364,7 @@ parent = "player_kart"
 position = [0.0, 0.1, 0.0]
 [entities.player_tire_roll.audio_source]
 file = "audio/tire_roll.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -363,6 +379,7 @@ parent = "player_kart"
 position = [0.0, 0.1, 0.0]
 [entities.player_tire_skid.audio_source]
 file = "audio/tire_skid.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -379,6 +396,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_offroad.audio_source]
 file = "audio/offroad_rumble.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -393,6 +411,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_curb.audio_source]
 file = "audio/curb_rumble.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -407,6 +426,7 @@ parent = "player_kart"
 position = [0, 0.4, 0]
 [entities.player_wall_scrape.audio_source]
 file = "audio/wall_scrape.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -420,22 +440,15 @@ max_distance = 30.0
 position = [0, 0, 0]
 [entities.snd_wind.audio_source]
 file = "audio/wind_rush.ogg"
+bus = "world"
 spatial = false
 loop = true
 autoplay = true
 volume = 0.0
 pitch = 1.0
 
-[entities.snd_crowd]
-[entities.snd_crowd.transform]
-position = [0, 0, 0]
-[entities.snd_crowd.audio_source]
-file = "audio/crowd_ambient.ogg"
-spatial = false
-loop = true
-autoplay = true
-volume = 0.15
-pitch = 1.0
+# The crowd is at the stands now (#82): dress_crowd_<n> in the sound
+# stage block at the end, placed by tools/dress_track.py.
 
 [entities.snd_music]
 [entities.snd_music.transform]
@@ -673,6 +686,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_1.item_projectile]
 active = false
+[entities.proj_1.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_2]
 [entities.proj_2.transform]
@@ -681,6 +704,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_2.item_projectile]
 active = false
+[entities.proj_2.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_3]
 [entities.proj_3.transform]
@@ -689,6 +722,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_3.item_projectile]
 active = false
+[entities.proj_3.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_4]
 [entities.proj_4.transform]
@@ -697,6 +740,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_4.item_projectile]
 active = false
+[entities.proj_4.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_5]
 [entities.proj_5.transform]
@@ -705,6 +758,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_5.item_projectile]
 active = false
+[entities.proj_5.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_6]
 [entities.proj_6.transform]
@@ -713,6 +776,16 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_6.item_projectile]
 active = false
+[entities.proj_6.audio_source]
+file = "audio/item_projectile_fly.ogg"
+bus = "world"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 # ── Trap pool ──
 [entities.trap_1]
@@ -1343,3 +1416,33 @@ intensity = 4
 range = 16
 
 # <<< set dressing
+
+
+# ============================================================
+#  SOUND STAGE — the crowd at the stands, the tunnels' room
+# ============================================================
+
+# >>> sound stage: generated by tools/dress_track.py from tracks/the_crossroads.dress.toml.
+# Where the track sounds like a place: the crowd at the stands, and
+# the tunnels' room (sfx.rhai). Edit the recipe's [[place]] and [[run]]
+# or [sound], and rerun (--sound writes only this block).
+
+[entities.dress_sound_stage]
+[entities.dress_sound_stage.sound_stage]
+rooms = []
+
+[entities.dress_crowd_0]
+[entities.dress_crowd_0.transform]
+position = [22.558, 4, 30.633]
+[entities.dress_crowd_0.audio_source]
+file = "audio/crowd_ambient.ogg"
+bus = "world"
+spatial = true
+loop = true
+autoplay = true
+volume = 0.260
+min_distance = 24.809
+max_distance = 500.000
+rolloff = 0.750
+
+# <<< sound stage

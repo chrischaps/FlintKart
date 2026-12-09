@@ -183,6 +183,43 @@ fn blurb(t, name) {
     else if has(t, name) { t.tiers[name].blurb } else { "" }
 }
 
+// ── Auto's judgement of a window of racing frames (#64) ──
+//
+// `frames` are the window's delta_time()s, `secs` the time they cover. The
+// verdict is the window's real frame rate: under vsync a paced dt is a whole
+// number of refreshes and adds up to the wall clock, so secs / frames is
+// exactly the frame time the player saw. The median is only reported. It
+// can't see a game that misses with fewer than half its frames: a third of
+// the frames at 50 ms and the rest at 16.7 has a median of 16.7 and a real
+// rate of 36 fps.
+fn window_stats(frames, secs) {
+    let n = frames.len();
+    if n == 0 || secs <= 0.0 {
+        return #{ frames: 0, mean: 0.0, fps: 0.0, median: 0.0 };
+    }
+    let sorted = frames;    // a copy: Rhai arrays are values
+    sorted.sort();
+    let mean = secs / n.to_float();
+    #{ frames: n, mean: mean, fps: 1.0 / mean, median: sorted[n / 2] }
+}
+
+// "over" (slower than `budget`), "calm" (at or under `calm_line`) or
+// "steady" (in between: no move either way). Both are frame times, s.
+fn window_verdict(stats, budget, calm_line) {
+    if stats.frames == 0 { "steady" }
+    else if stats.mean > budget { "over" }
+    else if stats.mean <= calm_line { "calm" }
+    else { "steady" }
+}
+
+// A window for the log: "36.0 fps (27.8 ms a frame, median 16.7 ms)"
+fn window_text(stats) {
+    let f = (stats.fps * 10.0).round() / 10.0;
+    let m = (stats.mean * 10000.0).round() / 10.0;
+    let d = (stats.median * 10000.0).round() / 10.0;
+    "" + f + " fps (" + m + " ms a frame, median " + d + " ms)"
+}
+
 // The particle density the current tier asks for (1 when none is applied).
 fn fx_density() {
     let d = persist_get("fx_density");

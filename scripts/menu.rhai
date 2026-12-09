@@ -11,6 +11,10 @@
 // The title also holds the Graphics setting (#57): a Low / Medium / High
 // control under the start pill, changed with A/D (or the stick) or a tap,
 // applied the moment it changes (scripts/lib/quality.rhai, config/quality.toml).
+// Under it, the Sound setting (#78): MASTER, MUSIC and EFFECTS meters
+// (scripts/lib/sound.rhai). W/S moves a sun ring between the two lines'
+// controls, A/D changes the one it is on; a tap sets a meter's level or
+// mutes it at its speaker.
 //
 // Then the launch: rev -> burst -> fade into the race scene.
 // Drawn with scripts/lib/kit.rhai in the ui/theme.toml voice; the title's
@@ -20,6 +24,7 @@ import "kit" as kit;
 import "menu_ground" as menu_ground;
 import "quality" as quality;
 import "scene_sound" as scene_sound;
+import "sound" as sound;
 
 // ── Core state ──
 let screen = "title";           // "title" | "select" | "paint"
@@ -89,6 +94,11 @@ let reduce_motion = false;      // the settings toggle: a still burst, calmer co
 let qt = ();                    // quality::table(), config/quality.toml
 let gfx_tier = "";              // the Graphics choice: "auto" or a tier
 let gfx_sel_t = 9.0;            // since it changed
+let title_focus = 0;            // what A/D changes: 0 Graphics, 1..3 the master, music, effects meters
+let snd = #{ master: 10, music: 10, sfx: 10 };  // sound::levels(), 0..10 each
+let snd_bus = "";               // the bus last changed, and since when
+let snd_t = 9.0;
+let snd_hold = 0.0;             // A/D held on a meter: repeats after a beat
 
 // ── Launch sequence ──
 let launch_state = "none";
@@ -140,6 +150,7 @@ fn on_scene_enter() {
     if qt == () { qt = quality::table(); }
     gfx_tier = quality::current(qt);
     quality::apply(qt, gfx_tier);
+    snd = sound::levels();
 }
 
 fn on_init() {
@@ -147,6 +158,10 @@ fn on_init() {
     if qt == () { qt = quality::table(); }
     gfx_tier = quality::current(qt);
     quality::apply(qt, gfx_tier);
+    // The player's volumes: the engine keeps them between runs; on Android
+    // it keeps none, and the save hands them back
+    sound::restore();
+    snd = sound::levels();
     if !menu_ui_loaded {
         menu_ui_handle = load_ui("ui/main_menu.ui.toml");
         menu_ui_loaded = menu_ui_handle >= 0;
@@ -635,21 +650,58 @@ fn on_draw_ui() {
         let sc = 1.0 + 0.05 * sin(time * 4.0);
         let pw = 260.0 * k * sc;
         let ph = 54.0 * k * sc;
-        kit::pill(th, (sw - pw) / 2.0, sh * 0.76 - ph / 2.0, pw, ph, th.c.sun, k, 1.0, 4);
-        kit::label(th, sw / 2.0, sh * 0.76 - th.t.lg * k * sc * 0.62, label, th.t.lg * k * sc, th.c.ink, "center", 5);
+        kit::pill(th, (sw - pw) / 2.0, sh * 0.70 - ph / 2.0, pw, ph, th.c.sun, k, 1.0, 4);
+        kit::label(th, sw / 2.0, sh * 0.70 - th.t.lg * k * sc * 0.62, label, th.t.lg * k * sc, th.c.ink, "center", 5);
+
+        // The keyboard's focus: W/S moves it between Graphics and the three
+        // meters (a sun ring shows it), A/D changes what it is on
+        if idle && is_action_just_pressed("menu_down") && title_focus < 3 {
+            title_focus += 1;
+            play_sound("audio/ui_hover.ogg", 0.4);
+        }
+        if idle && is_action_just_pressed("menu_up") && title_focus > 0 {
+            title_focus -= 1;
+            play_sound("audio/ui_hover.ogg", 0.4);
+        }
+        let ring = !touch_active;
 
         // Graphics: AUTO · LOW · MEDIUM · HIGH under the start pill
         let gh = 40.0 * k;
         let gw = min(380.0 * k, sw - 200.0 * k);
-        let gy = sh * 0.84;
+        let gy = sh * 0.765;
         let lw = kit::measure("GRAPHICS", th.t.sm * k, th.f.label).width;
         let gx = (sw - gw + lw + 14.0 * k) / 2.0;
         kit::label(th, gx - 14.0 * k, gy + gh / 2.0 - th.t.sm * k * 0.62, "GRAPHICS", th.t.sm * k, th.c.cream, "right", 5);
         let gfx_run = quality::running(qt, gfx_tier);
-        let segs = quality::draw_control(th, qt, gfx_tier, gfx_run, gx, gy, gw, gh, k, false, gfx_sel_t, 4);
+        let segs = quality::draw_control(th, qt, gfx_tier, gfx_run, gx, gy, gw, gh, k, ring && title_focus == 0, gfx_sel_t, 4);
+
+        // Sound: MASTER, MUSIC and EFFECTS meters on the line below (#78)
+        let sy = gy + gh + 48.0 * k;
+        let slw = kit::measure("SOUND", th.t.sm * k, th.f.label).width;
+        let mgap = 12.0 * k;
+        let mw = min(196.0 * k, (sw - 120.0 * k - slw - 2.0 * mgap) / 3.0);
+        let sx = (sw - (3.0 * mw + 2.0 * mgap) + slw + 14.0 * k) / 2.0;
+        kit::label(th, sx - 14.0 * k, sy + gh / 2.0 - th.t.sm * k * 0.62, "SOUND", th.t.sm * k, th.c.cream, "right", 5);
+        let meters = [];
+        let mi = 0;
+        while mi < 3 {
+            let bus = sound::buses()[mi];
+            meters.push(sound::draw_meter(th, bus, snd[bus], sx + mi * (mw + mgap), sy, mw, gh, k,
+                                          ring && title_focus == mi + 1,
+                                          if bus == snd_bus { snd_t } else { 9.0 }, true, 4));
+            mi += 1;
+        }
+        snd_t += dt;
         if !touch_active {
+            // The keys, beside the row the focus is on
             let kw = kit::measure("A / D", th.t.sm * k, th.f.label).width + 28.0 * k;
-            kit::hint(th, gx + gw + 14.0 * k + kw / 2.0, gy + gh / 2.0 - (th.t.sm + 12.0) * k / 2.0, "A / D", k, 1.0, 5);
+            let ky = if title_focus == 0 { gy } else { sy };
+            let kx = if title_focus == 0 { gx + gw } else { sx + 3.0 * mw + 2.0 * mgap };
+            kit::hint(th, kx + 14.0 * k + kw / 2.0, ky + gh / 2.0 - (th.t.sm + 12.0) * k / 2.0, "A / D", k, 1.0, 5);
+            let ww = kit::measure("W / S", th.t.sm * k, th.f.label).width + 28.0 * k;
+            let wy = if title_focus == 0 { sy } else { gy };
+            let wx = if title_focus == 0 { sx + 3.0 * mw + 2.0 * mgap } else { gx + gw };
+            kit::hint(th, wx + 14.0 * k + ww / 2.0, wy + gh / 2.0 - (th.t.sm + 12.0) * k / 2.0, "W / S", k, 0.55, 5);
         }
         gfx_sel_t += dt;
         let blurb = if gfx_sel_t < 2.5 { quality::blurb(qt, gfx_tier) } else { "" };
@@ -659,19 +711,64 @@ fn on_draw_ui() {
             kit::hint(th, sw / 2.0, gy + gh + 10.0 * k, blurb, k, ba, 5);
         }
 
-        // A tap on a segment picks that tier; a tap anywhere else starts
+        // A tap on a segment picks that tier, one on a meter sets its level
+        // (the speaker mutes); a tap anywhere else starts
         let pick = "";
+        let snd_set = "";
+        let snd_lv = -1;
         let start_taps = 0;
         let pad = #{ x: gx - lw - 30.0 * k, y: gy - 12.0 * k, w: gw + lw + 60.0 * k, h: gh + 24.0 * k };
+        let spad = #{ x: sx - slw - 30.0 * k, y: sy - 12.0 * k, w: 3.0 * mw + 2.0 * mgap + slw + 60.0 * k, h: gh + 24.0 * k };
         for tp in taps {
             let si = quality::hit(segs, tp);
+            let hit_meter = -1;
+            let mj = 0;
+            while mj < 3 {
+                let tl = sound::tap_level(meters[mj], tp);
+                if tl >= 0 && hit_meter < 0 {
+                    hit_meter = mj;
+                    snd_set = sound::buses()[mj];
+                    snd_lv = if tl == 0 { -2 } else { tl };
+                }
+                mj += 1;
+            }
             if si >= 0 { pick = qt.choices[si]; }
-            else if !in_rect(pad, tp) { start_taps += 1; }
+            else if hit_meter >= 0 { title_focus = hit_meter + 1; }
+            else if !in_rect(pad, tp) && !in_rect(spad, tp) { start_taps += 1; }
+        }
+        // A finger dragged along a meter's bars
+        let md = 0;
+        while md < 3 && snd_set == "" {
+            let b = sound::buses()[md];
+            let dl = sound::drag_level(meters[md], sw, sh);
+            if dl >= 0 && dl != snd[b] { title_focus = md + 1; snd_set = b; snd_lv = dl; }
+            md += 1;
         }
         let raw = steer_dir();
         let dir = if raw != prev_steer_dir { raw } else { 0 };
+        // On a meter, A/D held repeats after a beat
+        if raw != 0 && raw == prev_steer_dir && title_focus > 0 {
+            snd_hold += dt;
+            if snd_hold > 0.38 { snd_hold -= 0.09; dir = raw; }
+        } else {
+            snd_hold = 0.0;
+        }
         prev_steer_dir = raw;
-        if idle && dir != 0 && qt.choices.len() > 0 { pick = quality::step(qt, gfx_tier, dir); }
+        if idle && dir != 0 && title_focus == 0 && qt.choices.len() > 0 { pick = quality::step(qt, gfx_tier, dir); }
+        if idle && dir != 0 && title_focus > 0 {
+            let bus = sound::buses()[title_focus - 1];
+            let nx = sound::step(snd[bus], dir);
+            if nx != snd[bus] { snd_set = bus; snd_lv = nx; }
+        }
+        if idle && snd_set != "" {
+            let lv = if snd_lv == -2 { sound::toggle_mute(snd_set, snd[snd_set]) }
+                     else if snd_lv != snd[snd_set] { sound::set(snd_set, snd_lv) } else { -1 };
+            if lv >= 0 {
+                snd[snd_set] = lv;
+                snd_bus = snd_set;
+                snd_t = 0.0;
+            }
+        }
         if idle && pick != "" && pick != gfx_tier {
             gfx_tier = pick;
             gfx_sel_t = 0.0;
