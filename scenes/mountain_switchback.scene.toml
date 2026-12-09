@@ -25,6 +25,21 @@ version = "1.0"
 description = "Alpine switchback track with hairpins, elevation, and a summit"
 input_config = "config/input.toml"
 
+# The world's own bus (FlintKart #79): what the race makes plays on it, under
+# sfx: the engines, tyres, surfaces, wind, crowd and impacts. chase_camera
+# muffles it with speed and hud fades it out under the pause card; the music,
+# the race calls and the UI stay clear. A scene's bus goes with the scene, so
+# nothing set on it follows the player to the menu.
+# It gives way to the race calls: a call's first peak (GO's is 37 ms in) lands
+# on a world already down, so lights out stays under full scale.
+[audio.buses.world]
+parent = "sfx"
+duck = { under = "calls", by_db = -6, attack = 0.03, release = 0.6 }
+
+# The race calls: the countdown, a lap, the final lap and the finish.
+[audio.buses.calls]
+parent = "sfx"
+
 [post_process]
 bloom_enabled = true
 bloom_intensity = 0.08
@@ -461,6 +476,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_1.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -478,6 +494,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_2.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -495,6 +512,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_3.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -512,6 +530,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_4.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -529,6 +548,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_5.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -546,6 +566,7 @@ asset = "item_projectile"
 active = false
 [entities.proj_6.audio_source]
 file = "audio/item_projectile_fly.ogg"
+bus = "world"
 loop = true
 autoplay = false
 spatial = true
@@ -633,6 +654,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_roll.audio_source]
 file = "audio/tire_roll.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -647,6 +669,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_skid.audio_source]
 file = "audio/tire_skid.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -663,6 +686,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_offroad.audio_source]
 file = "audio/offroad_rumble.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -677,6 +701,7 @@ parent = "player_kart"
 position = [0, 0.1, 0]
 [entities.player_tire_curb.audio_source]
 file = "audio/curb_rumble.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -691,6 +716,7 @@ parent = "player_kart"
 position = [0, 0.4, 0]
 [entities.player_wall_scrape.audio_source]
 file = "audio/wall_scrape.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -706,6 +732,7 @@ max_distance = 30.0
 position = [0, 0, 0]
 [entities.snd_wind.audio_source]
 file = "audio/wind_rush.ogg"
+bus = "world"
 spatial = false
 loop = true
 autoplay = true
@@ -717,6 +744,7 @@ pitch = 1.0
 position = [0, 0, 0]
 [entities.snd_crowd.audio_source]
 file = "audio/crowd_ambient.ogg"
+bus = "world"
 spatial = false
 loop = true
 autoplay = true

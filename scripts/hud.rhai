@@ -395,8 +395,11 @@ fn on_draw_ui() {
         }
 
         let picked_name = if picked >= 0 && picked < pause_options.len() { pause_options[picked] } else { "" };
+        // The world comes back on RESUME. Every other way out loads a scene,
+        // which takes the scene's `world` bus away and lays it again full.
         if picked_name == "RESUME" {
             pop_state();
+            set_bus_volume("world", 1.0, 0.3);
             play_sound("audio/ui_back.ogg", 0.4);
         } else if picked_name == "SOUND" {
             pause_page = "sound";
@@ -442,6 +445,10 @@ fn on_draw_ui() {
             }
             if open {
                 push_state("paused");
+                // A quiet card (#79): the engines, tyres and wind fade out
+                // rather than hold their last note; the music and the
+                // card's own clicks play on
+                set_bus_volume("world", 0.0, 0.2);
                 pause_selection = 0;
                 pause_page = "main";
                 snd = sound::levels();

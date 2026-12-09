@@ -1,0 +1,14 @@
+# The sound playtest's hands (#84): what pilot.rhai can't do from a script.
+# pilot.rhai steers and works the pedals once the lights are out; these are
+# the buttons a player presses, played into the bindings at game times.
+# The run is stepped, so each lands at the same place in the same race.
+
+# Rev on the grid, as a player does: engine_audio reads the accelerator
+# through the countdown (the kart is held until GO)
+1.0   down  KeyW
+4.6   up    KeyW
+
+# Drift through the last turns of the first lap and let go on the exit:
+# the hop, the sparks' tiers and the boost are the game's, from the button
+23.0  down  ShiftLeft
+26.0  up    ShiftLeft

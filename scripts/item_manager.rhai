@@ -359,7 +359,7 @@ fn on_update() {
                             // HIT! Heard at the kart it struck, before
                             // apply_hit's spin or shield break
                             fire_event_data("item_hit", #{ kart: kart_id, item: "projectile", x: new_x, y: ppos["y"], z: new_z });
-                            kart_sound(kart_id, "audio/item_projectile_hit.ogg", 0.6, 0.6);
+                            kart_sound(kart_id, "audio/item_projectile_hit.ogg", 0.6, 0.6, "world");
                             apply_hit(kart_id);
                             // Deactivate projectile, and its hum
                             set_field(proj_id, "item_projectile", "active", false);
@@ -430,7 +430,7 @@ fn on_update() {
                         if t_dist_sq < trap_radius * trap_radius {
                             // TRIGGERED!
                             fire_event_data("item_hit", #{ kart: kart_id, item: "trap", x: tpos["x"], y: tpos["y"], z: tpos["z"] });
-                            kart_sound(kart_id, "audio/item_trap_trigger.ogg", 0.6, 0.6);
+                            kart_sound(kart_id, "audio/item_trap_trigger.ogg", 0.6, 0.6, "world");
                             apply_hit(kart_id);
                             set_field(trap_id, "item_trap", "active", false);
                             set_position(trap_id, 0.0, -100.0, 0.0);
@@ -522,7 +522,7 @@ fn activate_item(kart_id, item_type) {
             fi += 1;
         }
 
-        kart_sound(kart_id, "audio/item_trap_drop.ogg", 0.45, 0.23);
+        kart_sound(kart_id, "audio/item_trap_drop.ogg", 0.45, 0.23, "world");
     }
 }
 
@@ -537,7 +537,7 @@ fn apply_hit(kart_id) {
         set_field(kart_id, "item_holder", "shield_timer", 0.0);
         let kp = get_position(kart_id);
         fire_event_data("shield_break", #{ kart: kart_id, x: kp["x"], y: kp["y"], z: kp["z"] });
-        kart_sound(kart_id, "audio/item_shield_break.ogg", 0.55, 0.55);
+        kart_sound(kart_id, "audio/item_shield_break.ogg", 0.55, 0.55, "world");
         return;
     }
 
@@ -567,18 +567,26 @@ fn apply_hit(kart_id) {
         set_field(kart_id, "drift_state", "boost_speed_bonus", 0.0);
     }
 
-    kart_sound(kart_id, "audio/item_spinout.ogg", 0.6, 0.6);
+    kart_sound(kart_id, "audio/item_spinout.ogg", 0.6, 0.6, "world");
 }
 
 // ── Helper: an item sound at a kart ──
 // The player's kart (no ai_input): flat and centred at `volume`, as before.
 // A rival's: hung on its kart at `rival_volume`, following it as it spins,
 // full within 3 m and gone by 40 m, a touch of pitch so six aren't one.
+// Buses (#79): a rival's sound is the world's, muffled with speed and quiet
+// under the pause card. The player's own is the world's when it happens to
+// them (a hit, a trap, a spin: `player_bus` "world"); what they do (fire,
+// shield, boost) is a cue told to them and stays on sfx.
 fn kart_sound(kart_id, file, volume, rival_volume) {
+    kart_sound(kart_id, file, volume, rival_volume, "sfx");
+}
+
+fn kart_sound(kart_id, file, volume, rival_volume, player_bus) {
     if has_component(kart_id, "ai_input") {
         play_sound_on(kart_id, file, #{ volume: rival_volume, pitch: random_range(0.96, 1.04),
-            min_distance: 3.0, max_distance: 40.0 });
+            min_distance: 3.0, max_distance: 40.0, bus: "world" });
     } else {
-        play_sound(file, volume);
+        play_sound(file, #{ volume: volume, bus: player_bus });
     }
 }
