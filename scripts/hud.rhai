@@ -20,6 +20,7 @@
 
 import "kit" as kit;
 import "quality" as quality;
+import "sound" as sound;
 
 // Theme map from kit::theme(), built once the UI document is loaded
 let th = ();
@@ -92,8 +93,16 @@ let pause_selection = 0;
 let pause_t = 0.0;          // since the pause menu opened
 let pause_sel_t = 9.0;      // since the selection moved
 let pause_steer = 0;        // last steering direction on the pause card (edge detect)
-let pause_options = ["RESUME", "GRAPHICS", "RESTART RACE", "TRACK SELECT", "MAIN MENU"];
+let pause_options = ["RESUME", "GRAPHICS", "SOUND", "RESTART RACE", "TRACK SELECT", "MAIN MENU"];
 let PAUSE_GRAPHICS = 1;     // the Graphics row: A/D or a tap on a segment changes the tier
+let PAUSE_SOUND = 2;        // the Sound row: opens the sound page
+let pause_page = "main";    // "main" | "sound": the sound page holds the three meters (#78)
+let sound_options = ["MASTER", "MUSIC", "EFFECTS", "BACK"];
+let snd = #{ master: 10, music: 10, sfx: 10 };  // sound::levels(), 0..10 each
+let snd_sel = 0;            // the row on the sound page
+let snd_bus = "";           // the bus last changed, and since when
+let snd_t = 9.0;
+let snd_hold = 0.0;         // A/D held on a meter: repeats after a beat
 let qt = ();                // quality::table(), config/quality.toml (#57)
 let gfx_tier = "";          // the Graphics choice: "auto" or a tier
 let gfx_sel_t = 9.0;        // since it changed
@@ -132,6 +141,10 @@ fn on_scene_enter() {
 }
 
 fn on_init() {
+    // The player's volumes: the engine keeps them between runs; on Android
+    // it keeps none, and a race launched straight from its scene gets them
+    // back from the save here, before its first sound
+    sound::restore();
     if !hud_ui_loaded {
         hud_ui_handle = load_ui("ui/race_hud.ui.toml");
         hud_ui_loaded = hud_ui_handle >= 0;
@@ -162,6 +175,7 @@ fn on_draw_ui() {
         qt = quality::table();
         gfx_tier = quality::current(qt);
         quality::apply(qt, gfx_tier);
+        snd = sound::levels();
     }
     if track_name == "" {
         let cur = get_current_scene();
@@ -231,8 +245,102 @@ fn on_draw_ui() {
         pause_t += dt;
         pause_sel_t += dt;
         gfx_sel_t += dt;
+        snd_t += dt;
+
+        // ── The sound page: MASTER, MUSIC, EFFECTS and BACK ──
+        if pause_page == "sound" {
+            let action = draw_pause(th, k, sw, sh, sound_options, snd_sel, pause_t, pause_sel_t,
+                                    track_name, kart_id, touch_ui, qt, gfx_tier, gfx_sel_t, snd, snd_bus, snd_t);
+            let back = false;
+            let set_bus = "";
+            let set_lv = -1;
+            if is_action_just_pressed("pause") || is_action_just_pressed("menu_back") {
+                back = true;
+            } else {
+                if is_action_just_pressed("menu_up") && snd_sel > 0 {
+                    snd_sel -= 1;
+                    pause_sel_t = 0.0;
+                    play_sound("audio/ui_hover.ogg", 0.45);
+                }
+                if is_action_just_pressed("menu_down") && snd_sel < sound_options.len() - 1 {
+                    snd_sel += 1;
+                    pause_sel_t = 0.0;
+                    play_sound("audio/ui_hover.ogg", 0.45);
+                }
+                let bus = if snd_sel < 3 { sound::buses()[snd_sel] } else { "" };
+                if is_action_just_pressed("menu_confirm") {
+                    // ENTER on a meter mutes it (or brings it back); on BACK, back
+                    if bus == "" { back = true; } else { set_bus = bus; set_lv = -2; }
+                }
+                // A/D steps the level; held, it repeats after a beat
+                let raw = if action_value("steering") > 0.5 { 1 } else if action_value("steering") < -0.5 { -1 } else { 0 };
+                let dir = 0;
+                if raw != 0 && raw != pause_steer { dir = raw; snd_hold = 0.0; }
+                else if raw != 0 {
+                    snd_hold += dt;
+                    if snd_hold > 0.38 { snd_hold -= 0.09; dir = raw; }
+                }
+                pause_steer = raw;
+                if bus != "" && dir != 0 {
+                    let nx = sound::step(snd[bus], dir);
+                    if nx != snd[bus] { set_bus = bus; set_lv = nx; }
+                }
+                // Touch: a bar sets that level, the speaker mutes, BACK backs
+                let p_tc = tap_count();
+                if p_tc > 0 || touch_count() > 0 { hud_touch_active = true; }
+                let p_ti = 0;
+                while p_ti < p_tc {
+                    let tp = [tap_x(p_ti) * sw, tap_y(p_ti) * sh];
+                    let done = false;
+                    let bi = 0;
+                    while bi < 3 && !done {
+                        let b = sound::buses()[bi];
+                        let tl = sound::tap_level(action.meters[b], tp);
+                        if tl >= 0 {
+                            snd_sel = bi;
+                            set_bus = b;
+                            set_lv = if tl == 0 { -2 } else { tl };
+                            done = true;
+                        }
+                        bi += 1;
+                    }
+                    if !done {
+                        let hit = hit_row(action.rows, tp[0], tp[1]);
+                        if hit == 3 { back = true; } else if hit >= 0 { snd_sel = hit; pause_sel_t = 0.0; }
+                    }
+                    p_ti += 1;
+                }
+                // A finger dragged along a meter's bars
+                let bi = 0;
+                while bi < 3 && set_bus == "" {
+                    let b = sound::buses()[bi];
+                    let dl = sound::drag_level(action.meters[b], sw, sh);
+                    if dl >= 0 && dl != snd[b] { snd_sel = bi; set_bus = b; set_lv = dl; }
+                    bi += 1;
+                }
+            }
+            if set_bus != "" {
+                let lv = if set_lv == -2 { sound::toggle_mute(set_bus, snd[set_bus]) }
+                         else if set_lv != snd[set_bus] { sound::set(set_bus, set_lv) } else { -1 };
+                if lv >= 0 {
+                    snd[set_bus] = lv;
+                    snd_bus = set_bus;
+                    snd_t = 0.0;
+                }
+            }
+            if back {
+                pause_page = "main";
+                pause_sel_t = 0.0;
+                play_sound("audio/ui_back.ogg", 0.4);
+            }
+            if hud_fade_alpha > 0.01 {
+                draw_rect(0.0, 0.0, sw, sh, #{ color: [0.0, 0.0, 0.0, hud_fade_alpha], layer: 30 });
+            }
+            return;
+        }
+
         let action = draw_pause(th, k, sw, sh, pause_options, pause_selection, pause_t, pause_sel_t,
-                                track_name, kart_id, touch_ui, qt, gfx_tier, gfx_sel_t);
+                                track_name, kart_id, touch_ui, qt, gfx_tier, gfx_sel_t, snd, snd_bus, snd_t);
         let picked = -1;
         let gfx_pick = "";
 
@@ -286,22 +394,29 @@ fn on_draw_ui() {
             play_sound("audio/ui_hover.ogg", 0.5);
         }
 
+        let picked_name = if picked >= 0 && picked < pause_options.len() { pause_options[picked] } else { "" };
         // The world comes back on RESUME. Every other way out loads a scene,
         // which takes the scene's `world` bus away and lays it again full.
-        if picked == 0 {
+        if picked_name == "RESUME" {
             pop_state();
             set_bus_volume("world", 1.0, 0.3);
             play_sound("audio/ui_back.ogg", 0.4);
-        } else if picked == 2 {
+        } else if picked_name == "SOUND" {
+            pause_page = "sound";
+            snd = sound::levels();
+            snd_sel = 0;
+            pause_sel_t = 0.0;
+            play_sound("audio/ui_select.ogg", 0.4);
+        } else if picked_name == "RESTART RACE" {
             pop_state();
             play_sound("audio/ui_select.ogg", 0.5);
             reload_scene();
-        } else if picked == 3 {
+        } else if picked_name == "TRACK SELECT" {
             pop_state();
             persist_set("menu_screen", "select");
             play_sound("audio/ui_select.ogg", 0.5);
             load_scene("scenes/main_menu.scene.toml");
-        } else if picked == 4 {
+        } else if picked_name == "MAIN MENU" {
             pop_state();
             play_sound("audio/ui_select.ogg", 0.5);
             load_scene("scenes/main_menu.scene.toml");
@@ -335,6 +450,8 @@ fn on_draw_ui() {
                 // card's own clicks play on
                 set_bus_volume("world", 0.0, 0.2);
                 pause_selection = 0;
+                pause_page = "main";
+                snd = sound::levels();
                 pause_t = 0.0;
                 pause_sel_t = 9.0;
                 play_sound("audio/ui_select.ogg", 0.4);
@@ -1178,10 +1295,14 @@ fn draw_lap_banner(th, k, sw, sh, text, sub, final_lap, new_best, t, reduce_moti
 
 // Pause: a wash, a cream card that drops in with a bounce, and pill rows.
 // The Graphics row holds the tier control (quality::draw_control) in place
-// of a label. Returns #{ rows, segs }: the row rects and the Graphics
-// segments' rects, for tap testing.
-fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_ui, qt, gfx_tier, gfx_sel_t) {
+// of a label, the Sound row a summary of the three volumes
+// (sound::draw_summary). The sound page is the same card titled SOUND,
+// its MASTER / MUSIC / EFFECTS rows each holding a meter
+// (sound::draw_meter). Returns #{ rows, segs, meters }: the row rects, the
+// Graphics segments' rects and each bus's meter rects, for tap testing.
+fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_ui, qt, gfx_tier, gfx_sel_t, snd, snd_bus, snd_t) {
     kit::rect(0.0, 0.0, sw, sh, kit::fade(th.c.wash, kit::clamp01(t / 0.15)), 0.0, 20);
+    let sound_page = options.len() > 0 && options[0] == "MASTER";
     let cw = 480.0 * k;
     let row_h = th.sp.row_menu * k;
     let ch = 96.0 * k + options.len() * row_h;
@@ -1189,11 +1310,13 @@ fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_
     let cx = (sw - cw) / 2.0;
     let cy = (sh - ch) / 2.0 + 10.0 * k - (1.0 - drop) * sh * 0.8;
     kit::sticker(th, cx, cy, cw, ch, th.c.cream, k, 1.0, 21);
-    kit::shout(th, cx + cw / 2.0, cy - 36.0 * k, "PAUSED", th.t.h1 * k, th.c.sun, "center", 1.0, 22);
+    kit::shout(th, cx + cw / 2.0, cy - 36.0 * k, if sound_page { "SOUND" } else { "PAUSED" }, th.t.h1 * k, th.c.sun, "center", 1.0, 22);
 
     // where you are
     let info = track_name;
-    if kart_id >= 0 && has_component(kart_id, "race_position") {
+    if sound_page {
+        info = if touch_ui { "Tap a bar to set it  ·  the speaker mutes" } else { "Saved for next time" };
+    } else if kart_id >= 0 && has_component(kart_id, "race_position") {
         let lap = min(get_field(kart_id, "race_progress", "current_lap") + 1, get_field(kart_id, "race_progress", "total_laps"));
         let pos = get_field(kart_id, "race_position", "position");
         info = "LAP " + lap + "  ·  " + pos + kit::ordinal(pos);
@@ -1203,6 +1326,7 @@ fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_
 
     let rects = [];
     let segs = [];
+    let meters = #{};
     let i = 0;
     let ry0 = cy + 88.0 * k;
     let rw = cw - 60.0 * k;
@@ -1223,6 +1347,22 @@ fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_
             let gx = x + w - gw - 8.0 * k;
             kit::label(th, x + 38.0 * k, y + h / 2.0 - th.t.md * k * 0.62, "GRAPHICS", th.t.md * k, tc, "left", 23);
             segs = quality::draw_control(th, qt, gfx_tier, quality::running(qt, gfx_tier), gx, y + 6.0 * k, gw, gh, k, false, gfx_sel_t, 23);
+        } else if options[i] == "SOUND" {
+            // SOUND on the left, the three levels at a glance on the right
+            let gw = 250.0 * k * sc;
+            let gh = h - 12.0 * k;
+            let gx = x + w - gw - 8.0 * k;
+            kit::label(th, x + 38.0 * k, y + h / 2.0 - th.t.md * k * 0.62, "SOUND", th.t.md * k, tc, "left", 23);
+            sound::draw_summary(th, snd, gx, y + 6.0 * k, gw, gh, k, 23);
+        } else if sound_page && i < 3 {
+            // MASTER / MUSIC / EFFECTS on the left, the meter on the right
+            let bus = sound::buses()[i];
+            let gw = 270.0 * k * sc;
+            let gh = h - 12.0 * k;
+            let gx = x + w - gw - 8.0 * k;
+            kit::label(th, x + 38.0 * k, y + h / 2.0 - th.t.md * k * 0.62, options[i], th.t.md * k, tc, "left", 23);
+            meters[bus] = sound::draw_meter(th, bus, snd[bus], gx, y + 6.0 * k, gw, gh, k, false,
+                                            if bus == snd_bus { snd_t } else { 9.0 }, false, 23);
         } else {
             kit::label(th, cx + cw / 2.0, y + h / 2.0 - th.t.lg * k * 0.62, options[i], th.t.lg * k, tc, "center", 23);
         }
@@ -1234,11 +1374,14 @@ fn draw_pause(th, k, sw, sh, options, sel, t, sel_t, track_name, kart_id, touch_
         i += 1;
     }
     let on_gfx = sel < options.len() && options[sel] == "GRAPHICS";
-    let hint = if touch_ui { "Tap a row" }
+    let hint = if sound_page && touch_ui { "Tap BACK when done" }
+               else if sound_page && sel < 3 { "A/D to set  ·  ENTER mutes  ·  W/S to move  ·  ESC back" }
+               else if sound_page { "W/S to move  ·  ENTER or ESC back" }
+               else if touch_ui { "Tap a row" }
                else if on_gfx { "A/D to change graphics  ·  W/S to move  ·  ESC to resume" }
                else { "W/S to move  ·  ENTER to pick  ·  ESC to resume" };
     kit::hint(th, sw / 2.0, cy + ch + 18.0 * k, hint, k, 1.0, 22);
-    #{ rows: rects, segs: segs }
+    #{ rows: rects, segs: segs, meters: meters }
 }
 
 // Confetti in the palette, one map per piece.

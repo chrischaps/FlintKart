@@ -639,12 +639,13 @@ fn restart_race(me, start_grid) {
         i += 1;
     }
 
-    // Reset all projectiles
+    // Reset all projectiles, and the hum of any in flight
     let projs = find_entities_with("item_projectile");
     let pi = 0;
     while pi < projs.len() {
         set_field(projs[pi], "item_projectile", "active", false);
         set_position(projs[pi], 0.0, -100.0, 0.0);
+        stop_audio(projs[pi], 0.05);
         pi += 1;
     }
 

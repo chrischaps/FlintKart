@@ -10,7 +10,8 @@
 // writes, so it no longer runs. A moment heard from both paths would play
 // once (0.25 s per kart per kind).
 //
-// Item sounds stay in item_manager.rhai; continuous loops (engine, tyres,
+// Item sounds stay in item_manager.rhai, placed the same way (#81: the
+// player's flat, a rival's on its kart); continuous loops (engine, tyres,
 // surfaces, wall scrape) are in engine_audio.rhai.
 //
 // Mix: player sounds play flat (no spatial falloff, it is always near the

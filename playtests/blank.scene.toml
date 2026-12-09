@@ -1,0 +1,8 @@
+# An empty scene for playtests that only check scripts' pure logic:
+#
+#   flint playtest playtests/blank.scene.toml --test-script playtests/<check>.rhai
+
+[scene]
+name = "Playtest (blank)"
+version = "1.0"
+description = "Nothing in it: a playtest's own script is the whole run"

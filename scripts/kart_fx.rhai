@@ -311,10 +311,10 @@ fn on_event(name, data) {
             let p = get_position(kart);
             play_effect("shield_up", p["x"], p["y"], p["z"]);
         } else if data.item == "projectile" {
-            let r = along_kart(kart, -2.0, 0.5);   // where item_manager spawns it
+            let r = along_kart(kart, 2.0, 0.5);    // where item_manager spawns it, at the nose
             play_effect("item_fire", r["x"], r["y"], r["z"]);
         } else if data.item == "trap" {
-            let r = along_kart(kart, 2.5, 0.3);    // where item_manager drops it
+            let r = along_kart(kart, -2.5, 0.3);   // where item_manager drops it, at the tail
             play_effect("item_fire", r["x"], r["y"], r["z"]);
         } else if data.item == "boost" && fx_boost_item >= 0 {
             emit_burst(fx_boost_item, burst_n(10, fx_k));
