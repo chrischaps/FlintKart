@@ -29,9 +29,9 @@ pub use pipeline::{
     source, TerrainFrameFlags, TerrainLayerUniforms, TerrainUniforms, LAYER_NORMAL, LAYER_TRIPLANAR,
 };
 
+use crate::components as comp;
 use crate::terrain::LayerSurface;
 use chunks::{TerrainRenderer, TextureNames};
-use flint_core::components as comp;
 use flint_core::project::AssetScope;
 use flint_core::{EntityId, Transform};
 use flint_ecs::FlintWorld;
@@ -550,6 +550,59 @@ impl TerrainFeature {
         );
     }
 
+    /// Only the first terrain's material again (#1855): its layers'
+    /// colours and normal maps read from `spec_dir`, its uniforms and bind
+    /// group made anew, the splat map and the chunks kept. The terrain
+    /// editor's edit of a layer's file; nothing before a load.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reload_material(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_tile: f32,
+        metallic: f32,
+        roughness: f32,
+        layer_paths: &[String; 4],
+        surfaces: &[LayerSurface; 4],
+        spec_dir: &Path,
+    ) {
+        let (Some(tp), Some(tc), Some(terrain)) = (
+            &self.pipeline,
+            self.textures.as_mut(),
+            self.terrains.first_mut(),
+        ) else {
+            return;
+        };
+        terrain.reload_material_from_data(
+            device,
+            queue,
+            tp,
+            tc,
+            [texture_tile, metallic, roughness],
+            layer_paths,
+            surfaces,
+            spec_dir,
+        );
+    }
+
+    /// The first terrain's `texture_tile`, `metallic`, `roughness` and
+    /// layer surfaces written into its material in place (#1855): two
+    /// buffer writes, no texture read, no new buffer or bind group, so the
+    /// terrain editor's sliders show at once. A layer's normal map draws
+    /// if it was loaded; a changed path is [`Self::reload_material`]'s.
+    pub fn set_surfaces(
+        &mut self,
+        queue: &wgpu::Queue,
+        texture_tile: f32,
+        metallic: f32,
+        roughness: f32,
+        surfaces: &[LayerSurface; 4],
+    ) {
+        if let (Some(tc), Some(terrain)) = (&self.textures, self.terrains.first_mut()) {
+            terrain.write_surfaces(queue, tc, [texture_tile, metallic, roughness], surfaces);
+        }
+    }
+
     /// Only the first terrain's geometry again, the material kept: a brush
     /// stroke.
     pub fn reload_geometry(
@@ -707,6 +760,21 @@ impl TerrainFeature {
             n -= terrain.draws.len();
         }
         None
+    }
+
+    /// The name of the pipeline `draw_items` binds for a chunk in the
+    /// scene pass under `view` (#1817), the choice it makes: a debug view's
+    /// `fs_debug`, the overlay's lit under its lines, else lit, each plain
+    /// or layered (#1823).
+    fn pipeline_name(&self, layered: bool, view: DebugMode) -> &'static str {
+        match (self.debug.is_some(), layered) {
+            (true, false) if view.as_u32() != 0 => "terrain debug",
+            (true, true) if view.as_u32() != 0 => "terrain debug layered",
+            (true, false) if view == DebugMode::WireframeOverlay => "terrain under lines",
+            (true, true) if view == DebugMode::WireframeOverlay => "terrain layered under lines",
+            (_, true) if self.layered.is_some() => "terrain layered",
+            _ => "terrain",
+        }
     }
 
     /// The layered lit pipeline over the lit one, keyed as it is.
@@ -900,6 +968,9 @@ impl RenderFeature for TerrainFeature {
             }
         }
         let stride = self.stride();
+        // The pipeline `draw_items` binds, by name, for the description
+        // (#1817): plain and layered
+        let names = [false, true].map(|layered| self.pipeline_name(layered, cx.debug));
         // An item a chunk level (#1822): with one level, a chunk's item at
         // every distance, as before; with more, each level's band, of which
         // the core keeps the one each camera's distance picks, its switches
@@ -935,6 +1006,8 @@ impl RenderFeature for TerrainFeature {
                             }),
                             bounds: Some((d.aabb_min, d.aabb_max)),
                             triangles: 0,
+                            pipeline: names[usize::from(chunks.layered)],
+                            instances: 1,
                             soft_edge: false,
                             lod,
                         },
@@ -971,6 +1044,8 @@ impl RenderFeature for TerrainFeature {
                         }),
                         bounds: Some((d.aabb_min, d.aabb_max)),
                         triangles: 0,
+                        pipeline: names[usize::from(s.layered)],
+                        instances: 1,
                         soft_edge: false,
                         lod: None,
                     },
@@ -1096,9 +1171,12 @@ impl RenderFeature for TerrainFeature {
                         let Some(material) = &terrain.material_bind_group else {
                             continue;
                         };
+                        // Its twin in a replay's overdraw view (#1817)
+                        if !cx.set_pipeline(pipeline_of(terrain.layered)) {
+                            continue;
+                        }
                         cx.pass.set_bind_group(1, material, &[]);
                         cx.pass.set_bind_group(2, cx.lights, &[]);
-                        cx.pass.set_pipeline(pipeline_of(terrain.layered));
                         bound = Some(terrain);
                     }
                     cx.pass.set_bind_group(0, &*draw.transform_bind_group, &[]);
@@ -1208,6 +1286,14 @@ impl RenderFeature for TerrainFeature {
     }
 
     fn knob_mut(&mut self, _: &str) -> Option<KnobMut<'_>> {
+        None
+    }
+
+    fn models(&self) -> Option<&dyn flint_render::feature::FeatureModels> {
+        None
+    }
+
+    fn models_mut(&mut self) -> Option<&mut dyn flint_render::feature::FeatureModels> {
         None
     }
 }

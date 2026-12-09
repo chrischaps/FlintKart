@@ -179,9 +179,8 @@ pub(crate) fn names_made_from(
     for entity in world.all_entities() {
         // Through the typed view (ADR 0115): a wrong type is reported once
         let model = world.view(entity.id, comp::MODEL).opt_str("asset");
-        let textures = [comp::MATERIAL, comp::SPRITE]
-            .into_iter()
-            .filter_map(|c| world.view(entity.id, c).opt_str("texture"));
+        // Each texture a field its schemas type `asset` names (#1852)
+        let textures = world.asset_names(entity.id, AssetKind::Textures);
         asked.extend(model.into_iter().chain(textures).map(String::from));
     }
     if asked.is_empty() {
@@ -262,7 +261,7 @@ pub(crate) fn left_out_maker_line(
 
 #[cfg(test)]
 #[path = "left_out_tests.rs"]
-mod left_out_tests;
+pub(super) mod left_out_tests;
 
 #[cfg(test)]
 mod tests {

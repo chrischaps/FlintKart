@@ -2,12 +2,13 @@
 // tiers and boosts, places gained, and the final lap.
 //
 // Listens for the glow-up's game events (docs/glow-up.md, "Contract"):
-//   kart_bump, wall_hit, kart_landed, drift_tier, drift_boost   (physics)
+//   kart_bump, wall_hit, kart_landed, drift_tier, drift_boost   (kart_controller)
 //   final_lap                                                  (race_manager)
-// Until physics fires them, it derives the same moments from kart state.
-// The switch is kart_state.surface: physics adds that field with its events,
-// so while the field is absent this script watches the karts itself. A
-// moment heard from both paths plays once (0.25 s per kart per kind).
+// kart_controller fires the kart events from the vehicle package's contacts
+// (FlintKart #71). The derivation from kart state below came first and runs
+// only while kart_state.surface is absent, which kart_controller now always
+// writes, so it no longer runs. A moment heard from both paths would play
+// once (0.25 s per kart per kind).
 //
 // Item sounds stay in item_manager.rhai; continuous loops (engine, tyres,
 // surfaces, wall scrape) are in engine_audio.rhai.

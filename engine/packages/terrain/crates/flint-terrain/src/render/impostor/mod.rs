@@ -894,13 +894,17 @@ impl RenderFeature for ImpostorFeature {
                 let Some((_, view)) = &self.view else {
                     return;
                 };
+                // Its twin in a replay's overdraw view (#1817)
+                let Some(scene) = cx.pipeline(&pipelines.scene) else {
+                    return;
+                };
                 let lights = cx.lights;
                 for (k, kind) in self.kinds.iter().enumerate() {
                     if k >= cx.listed_limit {
                         break;
                     }
                     cx.timed(|pass| {
-                        pass.set_pipeline(&pipelines.scene);
+                        pass.set_pipeline(&scene);
                         pass.set_bind_group(0, view, &[]);
                         pass.set_bind_group(1, &kind.bind, &[]);
                         pass.set_bind_group(2, lights, &[]);
@@ -960,6 +964,14 @@ impl RenderFeature for ImpostorFeature {
     }
 
     fn knob_mut(&mut self, _: &str) -> Option<KnobMut<'_>> {
+        None
+    }
+
+    fn models(&self) -> Option<&dyn flint_render::feature::FeatureModels> {
+        None
+    }
+
+    fn models_mut(&mut self) -> Option<&mut dyn flint_render::feature::FeatureModels> {
         None
     }
 }

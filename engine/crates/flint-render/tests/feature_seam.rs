@@ -494,6 +494,8 @@ impl RenderFeature for Toy {
                     mesh: Some(m.mesh.clone()),
                     bounds: Some(m.bounds),
                     triangles: 0,
+                    pipeline: "",
+                    instances: 1,
                     soft_edge: false,
                     lod: None,
                 },
@@ -576,7 +578,9 @@ impl RenderFeature for Toy {
         }
         for item in items {
             let Some(m) = &item.mesh else { continue };
-            cx.pass.set_pipeline(self.pipeline(pass, item.kind));
+            if !cx.set_pipeline(self.pipeline(pass, item.kind)) {
+                continue;
+            }
             cx.pass.set_bind_group(0, &*m.transform, &[]);
             cx.pass.set_bind_group(1, uniform, &[]);
             cx.pass.set_bind_group(2, cx.lights, &[]);
@@ -660,6 +664,14 @@ impl RenderFeature for Toy {
             "glow" => Some(KnobMut::F32(&mut self.glow)),
             _ => None,
         }
+    }
+
+    fn models(&self) -> Option<&dyn flint_render::feature::FeatureModels> {
+        None
+    }
+
+    fn models_mut(&mut self) -> Option<&mut dyn flint_render::feature::FeatureModels> {
+        None
     }
 }
 
@@ -1657,6 +1669,14 @@ impl RenderFeature for Grabber {
         &[]
     }
     fn knob_mut(&mut self, _: &str) -> Option<KnobMut<'_>> {
+        None
+    }
+
+    fn models(&self) -> Option<&dyn flint_render::feature::FeatureModels> {
+        None
+    }
+
+    fn models_mut(&mut self) -> Option<&mut dyn flint_render::feature::FeatureModels> {
         None
     }
 }

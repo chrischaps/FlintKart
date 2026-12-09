@@ -29,6 +29,10 @@ use rapier3d::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+/// The sprite package's component (`flint_sprite::components::SPRITE`),
+/// spelled here: this crate doesn't link that package (#1852).
+const SPRITE: &str = "sprite";
+
 /// What `rigidbody.body_type` may be. `kinematic` is position-based.
 pub const BODY_TYPES: &[&str] = &[
     "static",
@@ -801,7 +805,7 @@ impl PhysicsSync {
             ),
             "sprite" => {
                 // Auto-size from sprite component dimensions
-                let sprite = world.view(entity_id, comp::SPRITE);
+                let sprite = world.view(entity_id, SPRITE);
                 let sw = sprite.f32("width", 1.0);
                 let sh = sprite.f32("height", 1.0);
                 (
@@ -2172,6 +2176,26 @@ impl PhysicsSync {
             .collect();
 
         let shape = SharedShape::trimesh(rapier_vertices, indices);
+        self.attach_trimesh(
+            entity_id,
+            physics,
+            shape,
+            body_handle,
+            friction,
+            restitution,
+        );
+    }
+
+    /// A host's trimesh on its body.
+    fn attach_trimesh(
+        &mut self,
+        entity_id: EntityId,
+        physics: &mut PhysicsWorld,
+        shape: SharedShape,
+        body_handle: RigidBodyHandle,
+        friction: f32,
+        restitution: f32,
+    ) {
         // On `default` until the next sync reads the entity's `collider`
         // layer, if it has one (`trimesh_pending`)
         let collider = ColliderBuilder::new(shape)
@@ -2247,6 +2271,38 @@ impl PhysicsSync {
         self.insert_collider(entity_id, col_handle);
         self.trimesh_pending.push(entity_id);
         self.synced_entities.insert(entity_id);
+    }
+
+    /// A fixed body holding the surface of a solid (#1674): triangles wound
+    /// counter-clockwise from outside, met from there alone, their internal
+    /// edges fixed ([`trimesh_flags`]). Triangles with two corners at one
+    /// point are left out; a mesh of nothing else makes no collider.
+    pub fn register_static_solid(
+        &mut self,
+        entity_id: EntityId,
+        physics: &mut PhysicsWorld,
+        vertices: Vec<[f32; 3]>,
+        mut indices: Vec<[u32; 3]>,
+        friction: f32,
+        restitution: f32,
+    ) {
+        let at = |i: u32| vertices[i as usize];
+        indices.retain(|&[a, b, c]| at(a) != at(b) && at(b) != at(c) && at(c) != at(a));
+        if indices.is_empty() {
+            return;
+        }
+        let points: Vec<Point<f32>> = vertices.iter().map(|v| Point::from(*v)).collect();
+        let shape = SharedShape::trimesh_with_flags(points, indices, trimesh_flags(false));
+        let body_handle = physics.insert_rigid_body(RigidBodyBuilder::fixed().build());
+        self.body_map.insert(entity_id, body_handle);
+        self.attach_trimesh(
+            entity_id,
+            physics,
+            shape,
+            body_handle,
+            friction,
+            restitution,
+        );
     }
 
     /// Create a static rigid body for a trimesh entity and return its handle.
@@ -2434,7 +2490,7 @@ fn normalize_or_x(v: [f32; 3]) -> [f32; 3] {
 /// `anchor_y = 0` (bottom-anchored) the centre is `height / 2` above the
 /// entity position. `sync_from_rapier` reverses it.
 fn sprite_anchor_offset_y(world: &FlintWorld, id: EntityId) -> f32 {
-    let sprite = world.view(id, comp::SPRITE);
+    let sprite = world.view(id, SPRITE);
     if !sprite.exists() {
         return 0.0;
     }

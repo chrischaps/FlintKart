@@ -16,7 +16,9 @@
 //! 4): every pass that redraws a skinned mesh binds its `MeshRef`'s bones
 //! through its own skinned pipeline. What this half owns is the scene's
 //! skinned pipelines (opaque, blended, soft edge, echo lighten, the
-//! wireframe's lines, shallow wooze's woozy set), the bone state
+//! wireframe's lines, shallow wooze's woozy set), the skinned models
+//! ([`models`], #1843: each asset's sub-meshes and shared bone buffer,
+//! loaded through the seam's model-load point), the bone state
 //! ([`skinning`]: each entity's bones, shadow bones, echoes, part tints and
 //! softness) and the extraction that reads it into draws, through the
 //! core's model material and bind cache (`PrepareCx::model_material`,
@@ -30,9 +32,11 @@
 //! `replay/rig/skinning.bin`; a capture from before #1744 restores from
 //! `inputs.json`'s old `renderer` fields and `replay/skinning.bin`.
 
+mod models;
 mod pipeline;
 mod skinning;
 
+pub use models::{GpuSkinnedMesh, SkinnedModels};
 pub use pipeline::{source, wire_source, EchoVeils, SkinnedPipeline};
 pub use skinning::{RigSection, SKINNING_BIN};
 
@@ -136,6 +140,8 @@ pub struct RigFeature {
     bone_layout: Option<wgpu::BindGroupLayout>,
     format: Option<(wgpu::TextureFormat, u32)>,
     skinning: SkinningState,
+    /// The skinned models it holds, by asset (#1843).
+    models: SkinnedModels,
     /// The frame's draws: an item's index is its place here.
     draws: Vec<RigDraw>,
     /// Counts prepares, for the bone binds' eviction.
@@ -153,13 +159,18 @@ impl RigFeature {
         Box::new(Self::new())
     }
 
+    /// The skinned models it holds (#1843).
+    pub fn skinned_models(&self) -> &SkinnedModels {
+        &self.models
+    }
+
     /// The draws of the frame last prepared.
     pub fn draw_count(&self) -> usize {
         self.draws.len()
     }
 
     /// Upload an entity's bone matrices (`asset`'s sub-meshes share
-    /// `asset_buffer`, the core's); see [`upload_skin`], which hosts call.
+    /// `asset_buffer`); see [`upload_skin`], which hosts call.
     #[allow(clippy::too_many_arguments)]
     pub fn update_bone_matrices(
         &mut self,
@@ -352,8 +363,7 @@ impl RigFeature {
         any_woozy: &mut bool,
         any_echo: &mut bool,
     ) {
-        let meshes = cx.meshes;
-        let Some(skinned_meshes) = meshes.get_skinned(asset_name) else {
+        let Some(skinned_meshes) = self.models.get(asset_name) else {
             return;
         };
         let inv_transpose = mesh::inverse_transpose(&model_matrix);
@@ -482,6 +492,8 @@ impl RigFeature {
                     }),
                     bounds: None,
                     triangles: 0,
+                    pipeline: pipeline_name(ECHOES, blend, false, false),
+                    instances: 1,
                     soft_edge: false,
                     lod: None,
                 };
@@ -579,6 +591,13 @@ impl RigFeature {
                     }),
                     bounds: Some(world_aabb),
                     triangles: 0,
+                    pipeline: pipeline_name(
+                        if opaque { OPAQUE } else { BLENDED },
+                        blend,
+                        gpu_mesh.material.double_sided,
+                        soft_edge_only,
+                    ),
+                    instances: 1,
                     soft_edge: soft_edge_only,
                     lod: None,
                 },
@@ -610,15 +629,12 @@ pub fn upload_skin(
     asset: &str,
     matrices: &[[[f32; 4]; 4]],
 ) {
-    // Its sub-meshes' shared buffer, the core's
-    let asset_buffer = renderer
-        .mesh_cache()
-        .get_skinned(asset)
-        .and_then(|m| m.first())
-        .map(|m| m.bone_buffer.clone());
-    let has = renderer
-        .feature::<RigFeature>()
-        .is_some_and(|r| r.skinning.bone_buffers.contains_key(&entity));
+    // Its sub-meshes' shared buffer
+    let Some(rig) = renderer.feature::<RigFeature>() else {
+        return;
+    };
+    let asset_buffer = rig.models.asset_bones(asset).cloned();
+    let has = rig.skinning.bone_buffers.contains_key(&entity);
     // Asked only once the entity has a buffer, as the renderer did
     let due = !has || renderer.bones_due(entity);
     if let Some(rig) = renderer.feature_mut::<RigFeature>() {
@@ -656,6 +672,29 @@ pub fn posed_aabb(bones: &[[[f32; 4]; 4]], min: [f32; 3], max: [f32; 3]) -> ([f3
         }
     }
     (lo, hi)
+}
+
+/// The pipeline a draw's description names (#1817): the core's names for
+/// its skinned draws before #1744. A draw that drifts is named `wooze ...`
+/// by the core.
+fn pipeline_name(
+    kind: KindId,
+    blend: Blend,
+    double_sided: bool,
+    soft_edge_only: bool,
+) -> &'static str {
+    match kind {
+        ECHOES if blend == Blend::Lighten => "echo lighten",
+        ECHOES => "skinned alpha (echo)",
+        OPAQUE if double_sided => "skinned double-sided",
+        OPAQUE => "skinned",
+        _ if soft_edge_only => "skinned soft edge",
+        _ => match blend.mesh_mode() {
+            BlendMode::Alpha => "skinned alpha (back, then front)",
+            BlendMode::Additive => "skinned additive",
+            BlendMode::Multiply => "skinned multiply",
+        },
+    }
 }
 
 impl RenderFeature for RigFeature {
@@ -759,7 +798,7 @@ impl RenderFeature for RigFeature {
             let Some(asset) = model.opt_str("asset") else {
                 continue;
             };
-            if cx.meshes.get_skinned(asset).is_none() {
+            if !self.models.holds_model(asset) {
                 continue;
             }
             let asset = asset.to_string();
@@ -813,12 +852,20 @@ impl RenderFeature for RigFeature {
         match pass {
             PassKind::Scene => {
                 let mut bound: Option<*const wgpu::RenderPipeline> = None;
-                let mut set = |pass: &mut wgpu::RenderPass<'_>, p: &wgpu::RenderPipeline| {
-                    if bound != Some(p as *const _) {
-                        pass.set_pipeline(p);
-                        bound = Some(p as *const _);
+                // Through the pass (a replay's overdraw view binds each
+                // one's twin, #1817): `false` makes no draw
+                fn set(
+                    cx: &mut PassCx<'_, '_>,
+                    bound: &mut Option<*const wgpu::RenderPipeline>,
+                    p: &wgpu::RenderPipeline,
+                ) -> bool {
+                    if *bound == Some(p as *const _) {
+                        return true;
                     }
-                };
+                    let set = cx.set_pipeline(p);
+                    *bound = set.then_some(p as *const _);
+                    set
+                }
                 // Echoes: a tree's echoes share a transform, and an echo's
                 // parts its bones, so a grove rebinds those far less often
                 // than it draws
@@ -835,7 +882,9 @@ impl RenderFeature for RigFeature {
                     if item.kind == ECHOES {
                         // Front faces only, and in a fixed order with no
                         // depth write, so they can't hide each other
-                        set(cx.pass, front);
+                        if !set(cx, &mut bound, front) {
+                            continue;
+                        }
                         if transform.is_none_or(|t| !Arc::ptr_eq(t, &d.transform)) {
                             cx.pass.set_bind_group(0, &*d.transform, &[]);
                             transform = Some(&d.transform);
@@ -861,11 +910,13 @@ impl RenderFeature for RigFeature {
                     cx.pass
                         .set_index_buffer(d.index.slice(..), wgpu::IndexFormat::Uint32);
                     if let Some(back) = back {
-                        set(cx.pass, back);
+                        if set(cx, &mut bound, back) {
+                            cx.pass.draw_indexed(0..d.index_count, 0, 0..1);
+                        }
+                    }
+                    if set(cx, &mut bound, front) {
                         cx.pass.draw_indexed(0..d.index_count, 0, 0..1);
                     }
-                    set(cx.pass, front);
-                    cx.pass.draw_indexed(0..d.index_count, 0, 0..1);
                 }
             }
             // The echoes' own coverage, front faces only: each by its alpha,
@@ -963,7 +1014,7 @@ impl RenderFeature for RigFeature {
             cx.device,
             cx.queue,
             cx.world,
-            cx.meshes,
+            &self.models,
             &section,
             skinning,
         )
@@ -997,5 +1048,13 @@ impl RenderFeature for RigFeature {
 
     fn knob_mut(&mut self, _: &str) -> Option<KnobMut<'_>> {
         None
+    }
+
+    fn models(&self) -> Option<&dyn FeatureModels> {
+        Some(&self.models)
+    }
+
+    fn models_mut(&mut self) -> Option<&mut dyn FeatureModels> {
+        Some(&mut self.models)
     }
 }

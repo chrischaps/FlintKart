@@ -22,6 +22,7 @@ mod event;
 mod event_bus;
 mod input;
 pub mod pad;
+pub mod pad_read;
 pub mod persist;
 pub mod response;
 pub mod rumble;
@@ -37,7 +38,7 @@ pub use debug_keys::{
 };
 pub use event::{Contact, GameEvent};
 pub use event_bus::EventBus;
-pub use input::{binding_label, parse_key_code};
+pub use input::{binding_label, captured_axis_binding, parse_key_code};
 pub use input::{
     ActionConfig, ActionKind, AxisDirection, Binding, GamepadSelector, InputConfig, InputDevice,
     InputState, RebindMode, DEVICE_AXIS_DEADZONE,

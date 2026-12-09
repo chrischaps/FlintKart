@@ -88,6 +88,11 @@ impl PlayerApp {
         if let Some(failure) = self.frame_grabs.failure() {
             return Some(failure);
         }
+        // A stepped run's mix that wasn't written (#2067)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(failure) = self.sound_out_failure() {
+            return Some(failure);
+        }
         // A trace that couldn't be written (#1097)
         if let Some(failure) = self.trace_failure() {
             return Some(failure);
@@ -117,8 +122,9 @@ impl PlayerApp {
         )
     }
 
-    /// [`new`](Self::new) with its sound given: `Output::Silent` for a run
-    /// that must open no device (a headless playtest, #714). A build
+    /// [`new`](Self::new) with its sound given: `Output::Stepped` for a run
+    /// that must open no device and mixes on the game clock (a headless
+    /// playtest, #714, #2070). A build
     /// without the audio package opens none either way (#1619).
     pub fn with_audio(
         world: FlintWorld,
@@ -164,6 +170,7 @@ impl PlayerApp {
             window: None,
             render_context: None,
             scene_renderer: None,
+            render_features: Default::default(),
             camera: Camera::new(),
             style: Default::default(),
             quality: Default::default(),
@@ -186,6 +193,7 @@ impl PlayerApp {
             offscreen: None,
             input_layers: InputLayers::new(input_config_override),
             gilrs: None,
+            frame_read: None,
             pad_rumble: flint_runtime::PadRumble::new(),
             pads_lent: false,
             saves: Default::default(),
@@ -826,15 +834,25 @@ impl PlayerApp {
                 &render_context,
                 flint_render::RendererConfig {
                     sample_count: self.launch.msaa_sample_count,
-                    // The packages' render features (ADR 0141, #1736)
-                    features: crate::packages::registry().render_features().make("player"),
+                    // The packages' render features (ADR 0141, #1736) and view
+                    // composer, of those the first scene's `[packages]` lets in
+                    // (#1801; a transition into another project swaps them,
+                    // `fit_render_features`)
+                    features: crate::packages::registry()
+                        .render_features()
+                        .make("player", self.schema_dirs.packages.as_ref()),
                     composer: crate::packages::registry()
                         .render_features()
-                        .composer("player"),
+                        .composer("player", self.schema_dirs.packages.as_ref()),
                     ..Default::default()
                 },
             )
         });
+        self.render_features = Some(
+            crate::packages::registry()
+                .render_features()
+                .made_for(self.schema_dirs.packages.as_ref()),
+        );
         // Parts skipped or repeated by label (#1317)
         if let Some(knobs) = &self.launch.pass_knobs {
             tracing::info!(target: "player", "pass knobs: {}", knobs.describe());
@@ -916,6 +934,11 @@ impl PlayerApp {
     fn init_egui(&mut self, window: &Arc<Window>, render_context: &RenderContext) {
         // Initialize gamepad backend (best-effort).
         self.gilrs = Gilrs::new().ok();
+        // Where XInput loads, the frame reads the pads itself (#1847)
+        self.frame_read = self
+            .gilrs
+            .as_ref()
+            .and_then(|_| flint_runtime::pad_read::FrameRead::open());
 
         // Initialize egui for HUD overlay. egui assumes textures of at most
         // 2048 px a side until told otherwise, and panics on a wider one

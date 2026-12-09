@@ -73,13 +73,21 @@ const fn noted(command: &'static str, why: &'static str) -> Skipped {
 pub const PRESENTATION_ONLY: &[Skipped] = &[
     quiet("play_sound"),
     quiet("play_sound_at"),
+    quiet("play_sound_on"),
+    quiet("set_sound_position"),
     quiet("stop_sound"),
+    quiet("stop_sounds"),
+    quiet("stop_sound_group"),
     quiet("set_sound_volume"),
     quiet("set_sound_pitch"),
     quiet("set_bus_volume"),
     quiet("set_user_bus_volume"),
     quiet("set_bus_lowpass"),
+    quiet("set_bus_reverb"),
+    quiet("set_bus_echo"),
     quiet("set_audio_lowpass"),
+    quiet("play_audio"),
+    quiet("stop_audio"),
     quiet("set_touch_controls"),
     quiet("set_cursor_captured"),
     quiet("rumble"),
@@ -450,12 +458,16 @@ impl HeadlessGame {
         core.script
             .set_current_scene(&core.scene_path, &core.project);
         core.script.set_screen_size(screen.0, screen.1);
-        let _scope =
-            core.script
-                .state_scope(&mut core.state_machine, &mut core.store, &core.resources);
-        if let Err(e) = core.script.initialize(&mut core.world) {
-            tracing::warn!("Script init failed: {e:?}");
+        {
+            let _scope =
+                core.script
+                    .state_scope(&mut core.state_machine, &mut core.store, &core.resources);
+            if let Err(e) = core.script.initialize(&mut core.world) {
+                tracing::warn!("Script init failed: {e:?}");
+            }
         }
+        // As at the player's entry: a script's `set_player` (#1667)
+        core.settle_player();
     }
 
     /// The particles the scripts' commands reach, to load and step: the

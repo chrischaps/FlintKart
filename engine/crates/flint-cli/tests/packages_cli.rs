@@ -378,6 +378,80 @@ fn render_of_a_project_that_leaves_procgen_out_makes_no_spec_asset() {
     assert_eq!(still.len(), 38, "every prop stands still: {doc:#}");
 }
 
+/// #1801's done-when: the stock `flint` makes render features and the view
+/// composer only for the packages a project lets in. A `flint init --template
+/// 2d` project leaves `panels` out, so its scene with a `[panels]` page draws
+/// as one view, byte for byte the scene without the table, in a still and in
+/// a moment of a run; the same project with panels listed draws the page.
+#[test]
+fn a_project_that_leaves_panels_out_draws_its_page_as_one_view() {
+    let dir = scratch("panels_out");
+    let o = flint(&dir, &["init", "flat", "--template", "2d"]);
+    assert!(o.status.success(), "{}", said(&o));
+    let game = dir.join("flat");
+    let manifest = std::fs::read_to_string(game.join("flint.toml")).unwrap();
+    assert!(manifest.contains("panels = false"), "{manifest}");
+    let main = std::fs::read_to_string(game.join("scenes/main.scene.toml")).unwrap();
+    std::fs::write(
+        game.join("scenes/paged.scene.toml"),
+        format!(
+            "{main}\n[panels]\ngutter = 12\n\n\
+             [panels.panel.left]\nrect = [0.0, 0.0, 0.5, 1.0]\n\n\
+             [panels.panel.right]\nrect = [0.5, 0.0, 0.5, 1.0]\n"
+        ),
+    )
+    .unwrap();
+
+    // `flint check` and the picture agree: the table is the left-out package's
+    let doc = json(&flint(
+        &game,
+        &["check", "scenes/paged.scene.toml", "--json"],
+    ));
+    assert!(
+        with_code(&doc, "unlisted-package")
+            .iter()
+            .any(|d| d["table"] == "panels"),
+        "{doc:#}"
+    );
+
+    let draw = |scene: &str, out: &str, extra: &[&str]| -> Option<Vec<u8>> {
+        let mut args = vec![
+            "render", scene, "-o", out, "--width", "160", "--height", "90",
+        ];
+        args.extend(extra);
+        let o = flint(&game, &args);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        if !o.status.success() && stderr.contains("headless render context") {
+            flint_render::gpu_select::skip_without_gpu("no GPU adapter");
+            return None;
+        }
+        assert!(o.status.success(), "{}", said(&o));
+        Some(std::fs::read(game.join(out)).unwrap())
+    };
+    for (name, extra) in [("still", &[][..]), ("moment", &["--time", "0.5"][..])] {
+        let Some(plain) = draw("scenes/main.scene.toml", &format!("{name}-main.png"), extra) else {
+            return;
+        };
+        let paged = draw(
+            "scenes/paged.scene.toml",
+            &format!("{name}-paged.png"),
+            extra,
+        )
+        .unwrap();
+        assert!(
+            plain == paged,
+            "{name}: a left-out panels package draws no page"
+        );
+    }
+
+    // Listed, the same table lays the frame out as a page
+    let listed = manifest.replace("panels = false", "panels = \"*\"");
+    std::fs::write(game.join("flint.toml"), listed).unwrap();
+    let plain = draw("scenes/main.scene.toml", "listed-main.png", &[]).unwrap();
+    let paged = draw("scenes/paged.scene.toml", "listed-paged.png", &[]).unwrap();
+    assert!(plain != paged, "with panels listed the page is drawn");
+}
+
 /// #1536's done-when: on a project whose files name no procgen spec, `flint
 /// package used` names `procgen = false` as a line to add, never
 /// `debug-hud`, and `--write` writes no `= false` line.
@@ -463,7 +537,7 @@ fn package_used_names_procgen_to_leave_out_where_no_file_names_a_spec() {
     assert!(
         stdout(&o).contains(
             "left out  animation, ascii, audio, contour, display-bloom, first-person, flipbook, grass, invert, kuwahara, ocean, palette-style, panels, \
-             particles, pencil, procgen, reality, rig, sprite, terrain, watercolor, ai, living, music, rhythm, vehicle"
+             particles, pencil, procgen, reality, rig, sprite, terrain, watercolor, ai, living, music, rhythm, rig-2d, vehicle"
         ),
         "{}",
         said(&o)
@@ -609,7 +683,7 @@ fn build_web_dry_run_builds_the_web_player_from_the_list() {
         assert!(features.contains(&kept), "{kept}: {line}");
     }
     assert!(
-        text.contains("left out  procgen, ai, living, music, rhythm, vehicle"),
+        text.contains("left out  procgen, ai, living, music, rhythm, rig-2d, vehicle"),
         "{text}"
     );
     assert!(text.contains("--dry-run built nothing"), "{text}");
@@ -628,7 +702,7 @@ fn build_web_dry_run_builds_the_web_player_from_the_list() {
         .collect();
     assert_eq!(
         lacks,
-        ["procgen", "living", "music", "rhythm", "vehicle"],
+        ["procgen", "living", "music", "rhythm", "rig-2d", "vehicle"],
         "ai has no part in the player, so the player never lacks it"
     );
     let dist = doc["dist"].as_str().unwrap();
@@ -1247,5 +1321,74 @@ fn a_packages_scene_rules_run_while_it_is_on_and_not_once_left_out() {
     assert!(
         unlisted.iter().any(|d| d.ends_with(r#""collider""#)),
         "{doc:#}"
+    );
+}
+
+/// #2116's done-when: a `[packages]` requirement the package's version on
+/// disk doesn't meet stops `flint check` and `flint build --dry-run`, naming
+/// the line, both numbers and `flint.toml`; `"*"` and the version's own
+/// caret pass. A game package whose `engine` range the kernel's `api` is
+/// outside is named by `flint check` too, as `flint build` refuses it.
+#[test]
+fn a_range_the_versions_on_disk_miss_is_refused_naming_both_numbers() {
+    let game = game("ranges");
+    std::fs::remove_file(game.join("scenes/grove.scene.toml")).unwrap();
+    std::fs::remove_file(game.join("scripts/tune.rhai")).unwrap();
+    set_packages(&game, "vehicle = \"^0.9\"\n");
+    let o = flint(&game, &["check", "--json"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    let doc = json(&o);
+    let errors: Vec<&serde_json::Value> = doc["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .collect();
+    assert_eq!(errors.len(), 1, "{doc:#}");
+    let bad = errors[0];
+    assert_eq!(bad["code"], "bad-manifest");
+    assert_eq!(bad["field"], "packages.vehicle");
+    assert!(
+        bad["file"].as_str().unwrap().ends_with("flint.toml"),
+        "{bad}"
+    );
+    let message = bad["message"].as_str().unwrap();
+    assert!(
+        message.contains("`vehicle = \"^0.9\"`") && message.contains("`vehicle` is 0.1.0"),
+        "{message}"
+    );
+    assert_eq!(
+        bad["hint"],
+        "write `vehicle = \"^0.1\"` (the version on disk) or `vehicle = \"*\"`"
+    );
+    let o = flint(&game, &["build", "--dry-run"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("`vehicle = \"^0.9\"`"), "{}", said(&o));
+
+    for passes in ["vehicle = \"^0.1\"\n", "vehicle = \"*\"\n"] {
+        set_packages(&game, passes);
+        let o = flint(&game, &["check"]);
+        assert!(o.status.success(), "{passes}: {}", said(&o));
+    }
+
+    // A game's own package asking for an engine API this one isn't
+    let mine = game.join("packages/mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(
+        mine.join("package.toml"),
+        "[package]\nname = \"mine\"\nversion = \"0.1.0\"\ntier = \"game\"\n\
+         summary = \"A package from a newer engine\"\nengine = \"^0.2\"\n",
+    )
+    .unwrap();
+    let o = flint(&game, &["check", "--json"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    let doc = json(&o);
+    let bad = with_code(&doc, "bad-package");
+    assert_eq!(bad.len(), 1, "{doc:#}");
+    assert_eq!(bad[0]["field"], "package.engine");
+    let message = bad[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("`engine = \"^0.2\"`") && message.contains("`api` is 0.1.0"),
+        "{message}"
     );
 }

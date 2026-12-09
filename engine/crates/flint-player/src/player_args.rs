@@ -46,8 +46,8 @@ pub struct PlayerArgs {
     #[arg(long)]
     pub input_config: Option<String>,
 
-    // `--music-volume` and `--sfx-volume` are the audio package's flags
-    // since #1619 (`flint_audio::player::VolumeArgs`)
+    // `--music-volume`, `--sfx-volume` and `--mute` are the audio package's
+    // flags since #1619 (`flint_audio::player::VolumeArgs`)
     /// MSAA sample count for the scene passes: 1 (off) or 4 (ADR 0058)
     #[arg(long, default_value_t = 1)]
     pub msaa: u32,
@@ -198,8 +198,9 @@ pub struct PlayerArgs {
     /// Draw a debug view from the first frame, as `flint render
     /// --debug-mode` does (#1770): a shading mode (wireframe, normals,
     /// depth, ...) or a package's view (physics: every collider, joint and
-    /// contact, which the F3 Physics panel turns off and on). A word it
-    /// doesn't know lists every name
+    /// contact; audio: each placed sound's reach and the one-shots), which
+    /// its F3 panel turns off and on. A word it doesn't know lists every
+    /// name
     #[arg(long, value_name = "NAME")]
     pub debug_mode: Option<String>,
 
@@ -668,12 +669,21 @@ impl PlayerArgs {
             world.entity_count()
         );
 
-        let mut app = PlayerApp::new(
+        // A stepped run mixes on the game clock with no device (#2067): its
+        // sound keeps time with its frames, whatever the wall clock does, and
+        // is the same every run (a filmed take's `--sound-out`). Nothing
+        // reaches the speakers
+        let output = match args.frame_step {
+            Some(step) if step > 0.0 => flint_package::sound::Output::Stepped,
+            _ => flint_package::sound::Output::Device,
+        };
+        let mut app = PlayerApp::with_audio(
             world,
             scene,
             args.fullscreen,
             args.input_config.clone(),
             scene_file.scene.input_config.clone(),
+            output,
         );
         // Msaa, render scale, quality, styles, touch, frame step and seed,
         // perf...: what the web and Android set through the same call
@@ -719,8 +729,9 @@ impl PlayerArgs {
         // own type, for its builder to read when the first scene is built
         args.packages.put_in(&mut app.core.resources);
 
-        // The game's buses (#730). The audio package's `--music-volume` and
-        // `--sfx-volume` scale them when the first scene is built (#1619)
+        // The game's buses (#730). The audio package's `--music-volume`,
+        // `--sfx-volume` and `--mute` hold over them for the whole run from
+        // when the first scene is built (#1619, #2071)
         app.refresh_project();
 
         // The registry and its directories, kept for transitions and chunks

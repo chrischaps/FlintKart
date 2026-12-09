@@ -19,6 +19,8 @@ use super::Layer;
 use crate::feature::{
     Band, Blends, FeatureDraw, FeatureItem, KindAnswers, KindId, Place, RenderFeature, Sort,
 };
+use flint_import::ImportResult;
+use std::collections::HashSet;
 
 /// One feature kind, as a slot of the draw list.
 pub(crate) struct KindSlot {
@@ -64,6 +66,93 @@ pub(crate) struct FeatureSet {
     pub grab_asked: bool,
     /// The grab runs this frame: asked, through the HDR chain, shaded.
     pub grab_this_frame: bool,
+    /// Where a pass gathers the run it hands a feature, kept from run to
+    /// run ([`runs`](Self::runs), #1786).
+    run: RunBuffer,
+    /// The features that hold models ([`RenderFeature::models`], read once,
+    /// #1843), by place in `list`.
+    model_holders: Vec<usize>,
+    /// The models no feature here would take, each said once: the model
+    /// loader reads none of their files again.
+    unheld: HashSet<String>,
+}
+
+/// The buffer a run of one kind's draws is gathered in (#1786). A run
+/// borrows the frame's draw list, so the set keeps the buffer empty, as
+/// borrows of no frame, and lends it to each run: a steady frame allocates
+/// nothing to hand a feature its items, where a `Vec` a run made one a kind
+/// a pass. `Cell`, since the passes hold the renderer shared; a run that
+/// starts while another holds it gathers in a buffer of its own.
+#[derive(Default)]
+struct RunBuffer(std::cell::Cell<Vec<&'static FeatureDraw>>);
+
+/// `run` emptied, as borrows of another lifetime, in its own allocation:
+/// collecting a vector's `into_iter().map(..)` into a type of the same size
+/// and alignment reuses the source's buffer (std's in-place collect), and
+/// an empty one maps nothing. `tests/feature_frame_allocs.rs` holds it.
+fn recycle<'b>(mut run: Vec<&FeatureDraw>) -> Vec<&'b FeatureDraw> {
+    run.clear();
+    run.into_iter().map(|_| unreachable!("emptied")).collect()
+}
+
+/// Runs of feature draws handed to their features as a pass walks the
+/// list in its order ([`FeatureSet::runs`]): an item of the run's kind
+/// joins it, one of another kind hands the run over first, and the pass
+/// hands it over with [`flush`](Self::flush) before it draws something of
+/// its own (the fog veil's meshes) and at its end.
+pub(crate) struct Runs<'s, 'a> {
+    set: &'s FeatureSet,
+    kind: crate::feature::PassKind,
+    lights: &'s wgpu::BindGroup,
+    run: Vec<&'a FeatureDraw>,
+    /// The overdraw view's twins, lent to each run's `PassCx` (#1817).
+    twins: Option<crate::scene_renderer::TwinPick<'s>>,
+}
+
+impl<'s, 'a> Runs<'s, 'a> {
+    /// Lend each run the overdraw view's twins (#1817): the feature's
+    /// `PassCx::set_pipeline` then binds each pipeline's counting twin.
+    pub fn lend_twins(mut self, twins: Option<crate::scene_renderer::TwinPick<'s>>) -> Self {
+        self.twins = twins;
+        self
+    }
+
+    /// Add `item` to the run; an item that is no feature's is passed over.
+    pub fn push(&mut self, pass: &mut wgpu::RenderPass<'_>, item: &'a DrawItem) {
+        let Draw::Feature(d) = &item.draw else {
+            return;
+        };
+        if self.run.first().is_some_and(|f| f.slot != d.slot) {
+            self.flush(pass);
+        }
+        self.run.push(d);
+    }
+
+    /// Hand the run gathered so far to its feature, one `draw_items`.
+    pub fn flush(&mut self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(first) = self.run.first() else {
+            return;
+        };
+        let mut cx = crate::feature::PassCx {
+            pass,
+            lights: self.lights,
+            view_proj: self.set.view_proj,
+            shadow_layer: None,
+            queue: None,
+            listed_limit: usize::MAX,
+            times: None,
+            twins: self.twins,
+        };
+        self.set.list[first.feature as usize].draw_items(self.kind, &mut cx, &self.run);
+        self.run.clear();
+    }
+}
+
+impl Drop for Runs<'_, '_> {
+    fn drop(&mut self) {
+        debug_assert!(self.run.is_empty(), "a run left unflushed");
+        self.set.run.0.set(recycle(std::mem::take(&mut self.run)));
+    }
 }
 
 /// The core's own parts at a band's ranks, in the scene pass's order: none
@@ -194,6 +283,9 @@ impl FeatureSet {
             if !components.is_empty() {
                 set.entity_components.push((id, components));
             }
+            if feature.models().is_some() {
+                set.model_holders.push(set.list.len());
+            }
             set.list.push(feature);
         }
         set.order = set.scene_order();
@@ -307,41 +399,37 @@ impl FeatureSet {
     /// Hand `items` (feature draws, in the list's order) to their features
     /// in `pass`, a run of one kind per call: a pass's `Own` arm (ADR 0141
     /// section 3). Each run is one `draw_items`, so the fog veil calls a
-    /// feature once with its thirty draws, not thirty times.
-    pub fn draw_runs(
+    /// feature once with its thirty draws, not thirty times. Nothing is
+    /// allocated (#1786): `items` is walked, and the run gathered in the
+    /// set's buffer.
+    pub fn draw_runs<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         kind: crate::feature::PassKind,
-        items: &[&DrawItem],
+        items: impl IntoIterator<Item = &'a DrawItem>,
         lights: &wgpu::BindGroup,
     ) {
-        let mut run: Vec<&FeatureDraw> = Vec::new();
-        let flush = |run: &mut Vec<&FeatureDraw>, pass: &mut wgpu::RenderPass<'_>| {
-            let Some(first) = run.first() else {
-                return;
-            };
-            let mut cx = crate::feature::PassCx {
-                pass,
-                lights,
-                view_proj: self.view_proj,
-                shadow_layer: None,
-                queue: None,
-                listed_limit: usize::MAX,
-                times: None,
-            };
-            self.list[first.feature as usize].draw_items(kind, &mut cx, run);
-            run.clear();
-        };
+        let mut runs = self.runs(kind, lights);
         for item in items {
-            let Draw::Feature(d) = &item.draw else {
-                continue;
-            };
-            if run.first().is_some_and(|f| f.slot != d.slot) {
-                flush(&mut run, pass);
-            }
-            run.push(d);
+            runs.push(pass, item);
         }
-        flush(&mut run, pass);
+        runs.flush(pass);
+    }
+
+    /// Runs for a pass that draws between them ([`Runs`]), in the set's
+    /// buffer.
+    pub fn runs<'s, 'a>(
+        &'s self,
+        kind: crate::feature::PassKind,
+        lights: &'s wgpu::BindGroup,
+    ) -> Runs<'s, 'a> {
+        Runs {
+            set: self,
+            kind,
+            lights,
+            run: recycle(self.run.0.take()),
+            twins: None,
+        }
     }
 }
 
@@ -420,6 +508,8 @@ impl ItemSink<'_> {
             mesh,
             bounds,
             triangles,
+            pipeline,
+            instances,
             soft_edge,
             lod,
         } = item;
@@ -442,6 +532,8 @@ impl ItemSink<'_> {
                 mesh,
                 bounds,
                 triangles,
+                pipeline,
+                instances,
                 woozy: drift.is_some(),
                 soft_edge,
                 feature: self.feature,
@@ -558,8 +650,35 @@ impl CoreCx<'_> {
 }
 
 impl FeatureSet {
+    /// Whether a feature holds the model `name` (#1843): the walk leaves
+    /// its entities to that feature.
+    pub fn holds_model(&self, name: &str) -> bool {
+        self.model_holders
+            .iter()
+            .any(|&i| self.list[i].models().is_some_and(|m| m.holds_model(name)))
+    }
+
+    /// The features' model stores.
+    pub fn models(&self) -> impl Iterator<Item = &dyn crate::feature::FeatureModels> {
+        self.model_holders
+            .iter()
+            .filter_map(|&i| self.list[i].models())
+    }
+
+    /// Each feature's model store, to load into or let go of.
+    fn models_mut(&mut self) -> impl Iterator<Item = &mut dyn crate::feature::FeatureModels> {
+        let holders = &self.model_holders;
+        self.list
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| holders.contains(i))
+            .filter_map(|(_, f)| f.models_mut())
+    }
+
     /// The layouts a feature's contexts lend it.
-    fn layouts(layouts: &crate::pipeline::SceneLayouts) -> crate::feature::FeatureLayouts<'_> {
+    pub(super) fn layouts(
+        layouts: &crate::pipeline::SceneLayouts,
+    ) -> crate::feature::FeatureLayouts<'_> {
         crate::feature::FeatureLayouts {
             transform: &layouts.transform_bind_group_layout,
             material: &layouts.material_bind_group_layout,
@@ -586,6 +705,136 @@ impl super::SceneRenderer {
             .list
             .iter_mut()
             .find_map(|f| (&mut **f as &mut dyn std::any::Any).downcast_mut::<T>())
+    }
+
+    /// Draw with `features` and `composer` from now on, in place of those
+    /// it was built with or last handed (#1801): what a host does when the
+    /// next scene's project lets in other packages than the last one's (the
+    /// player's transition into another project). Only the new features'
+    /// pipelines are built, at the renderer's sample count; the last
+    /// features and their views go, and the quality keys are theirs. Call
+    /// it before the scene's `bind_scene`, which binds the new set.
+    pub fn set_features(
+        &mut self,
+        device: &wgpu::Device,
+        features: Vec<Box<dyn RenderFeature>>,
+        composer: Option<Box<dyn crate::view_composer::ViewComposer>>,
+    ) {
+        // A model the old features held is loaded again for the new ones
+        // (#1843): its static meshes go with it, so the model loader reads
+        // its file afresh rather than take it for a static model
+        let held: Vec<String> = self
+            .features
+            .models()
+            .flat_map(|m| m.model_names())
+            .collect();
+        for name in held {
+            self.mesh_cache.remove(&name);
+        }
+        let mut set = FeatureSet::new(features);
+        super::pipelines::build_feature_pipelines(
+            device,
+            self.pipelines.format(),
+            self.pipelines.samples(),
+            &self.layouts,
+            &mut set,
+        );
+        self.draws.set_kinds(set.order.clone(), set.sorts());
+        self.features = set;
+        self.views.set_composer(composer);
+        self.quality.features = self.feature_quality();
+    }
+
+    /// Offer the imported model `name` to the render features that hold
+    /// models (#1843, [`FeatureModels`](crate::feature::FeatureModels)): the
+    /// model loader's call for a model the core's static meshes can't draw
+    /// (a skinned one), before it uploads the static meshes too. The first
+    /// feature to take it holds it, and its textures are uploaded as
+    /// `<asset>::<texture>`, as [`load_model`](Self::load_model)'s are.
+    /// `false`: no feature here takes it, which is said once by name; the
+    /// loader then loads nothing of it.
+    pub fn load_feature_model(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        name: &str,
+        import_result: &ImportResult,
+    ) -> bool {
+        flint_core::scope!("upload_model", name);
+        // The textures' names as they'll be uploaded
+        let both = super::assets::textures_read_both_ways(import_result);
+        let materials: Vec<flint_import::ImportedMaterial> = import_result
+            .materials
+            .iter()
+            .map(|m| {
+                let mut m = m.clone();
+                super::assets::namespace_textures(&mut m, name, &both);
+                m
+            })
+            .collect();
+        let cx = crate::feature::ModelCx {
+            device,
+            layouts: FeatureSet::layouts(&self.layouts),
+            materials: &materials,
+            fallback_color: super::SKINNED_MODEL_FALLBACK_COLOR,
+        };
+        let taken = self
+            .features
+            .models_mut()
+            .any(|m| m.load_model(&cx, name, import_result));
+        if !taken {
+            if self.features.unheld.insert(name.to_string()) {
+                tracing::warn!(
+                    "model '{name}' is skinned, and no render feature here draws a skinned                      model (the rig package does): it isn't loaded"
+                );
+            }
+            return false;
+        }
+        self.features.unheld.remove(name);
+        self.mesh_cache.touch();
+        self.upload_model_textures(device, queue, name, import_result);
+        true
+    }
+
+    /// Whether a render feature holds the model `name` (#1843).
+    pub fn feature_holds_model(&self, name: &str) -> bool {
+        self.features.holds_model(name)
+    }
+
+    /// Whether no render feature here would take the model `name`
+    /// ([`load_feature_model`](Self::load_feature_model) said so): the model
+    /// loader doesn't read its file again.
+    pub fn model_unheld(&self, name: &str) -> bool {
+        self.features.unheld.contains(name)
+    }
+
+    /// Whether the model `name` is loaded: its static meshes are cached
+    /// ([`MeshCache::contains`]) or a render feature holds it.
+    pub fn has_model(&self, name: &str) -> bool {
+        self.mesh_cache.contains(name) || self.features.holds_model(name)
+    }
+
+    /// Let every render feature go of its models (`clear_model_data`).
+    pub(super) fn clear_feature_models(&mut self) {
+        for m in self.features.models_mut() {
+            m.clear_models();
+        }
+        self.features.unheld.clear();
+    }
+
+    /// Let every render feature go of the model `name` (`remove_mesh`);
+    /// whether one held it.
+    pub(super) fn unload_feature_model(&mut self, name: &str) -> bool {
+        let mut held = false;
+        for m in self.features.models_mut() {
+            held |= m.unload_model(name);
+        }
+        held
+    }
+
+    /// Whether it draws with a view composer.
+    pub fn has_view_composer(&self) -> bool {
+        self.views.has_composer()
     }
 
     /// The names of the features it draws, in order.
@@ -1204,11 +1453,6 @@ impl super::SceneRenderer {
         }
         said
     }
-
-    /// A feature's kind answers and the feature, for a pass's `Own` arm.
-    pub(super) fn feature_of(&self, d: &FeatureDraw) -> &dyn RenderFeature {
-        &*self.features.list[d.feature as usize]
-    }
 }
 
 #[cfg(test)]
@@ -1314,6 +1558,14 @@ mod tests {
             &[]
         }
         fn knob_mut(&mut self, _: &str) -> Option<KnobMut<'_>> {
+            None
+        }
+
+        fn models(&self) -> Option<&dyn crate::feature::FeatureModels> {
+            None
+        }
+
+        fn models_mut(&mut self) -> Option<&mut dyn crate::feature::FeatureModels> {
             None
         }
     }

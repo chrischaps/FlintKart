@@ -18,6 +18,8 @@ mod made_collider_mesh_tests;
 // A spec's asset in a project whose `[packages]` leaves procgen out (#1578)
 #[cfg(test)]
 mod made_left_out_tests;
+#[cfg(test)]
+mod render_features_tests;
 // A sequence cue on a flipbook's frame reaches its script (#1620)
 #[cfg(test)]
 mod flipbook_cue_tests;
@@ -97,6 +99,8 @@ mod look_read_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod loopback;
 pub(crate) mod missing_features;
+#[cfg(test)]
+mod mute_tests;
 pub(crate) mod offscreen;
 mod pacing;
 mod perf;
@@ -107,6 +111,9 @@ pub mod playtest_warnings;
 #[cfg(test)]
 mod procgen_extension_tests;
 mod quality;
+// A rebind captures a whole stick for an axis2d action (#1828)
+#[cfg(test)]
+mod rebind_capture_tests;
 pub mod render_scale;
 mod sampler_marks;
 mod scene_entry;
@@ -125,7 +132,13 @@ pub mod script_commands;
 #[cfg(test)]
 mod script_duck_tests;
 #[cfg(test)]
+mod script_meter_tests;
+#[cfg(test)]
 mod script_sound_tests;
+#[cfg(test)]
+mod script_source_meter_tests;
+#[cfg(not(target_arch = "wasm32"))]
+mod sound_out;
 mod state;
 mod stats_view;
 pub mod style_commands;
@@ -142,6 +155,8 @@ mod trace_tests;
 mod transition;
 #[cfg(test)]
 mod transition_tests;
+#[cfg(test)]
+mod trigger_sound_tests;
 mod user_audio;
 #[cfg(test)]
 mod user_audio_tests;
@@ -397,6 +412,12 @@ pub struct PlayerApp {
     window: Option<Arc<Window>>,
     render_context: Option<RenderContext>,
     scene_renderer: Option<SceneRenderer>,
+    /// Which of the run's render features and view composer the renderer
+    /// was made with (#1801): those the first scene's `[packages]` lets in,
+    /// swapped at a transition into a project whose list differs
+    /// (`fit_render_features`). `None`: a renderer the player didn't make
+    /// (a test's), whose features are left as they are.
+    render_features: Option<flint_package::render::Made>,
     camera: Camera,
     /// Camera cuts, style tweens, the style reader and F4's look
     style: state::StyleState,
@@ -454,6 +475,10 @@ pub struct PlayerApp {
 
     // Optional gamepad backend
     gilrs: Option<Gilrs>,
+    /// The frame's own read of the pads (#1847): on Windows the buttons and
+    /// axes come from `XInputGetState` at the poll, not from gilrs's 10 ms
+    /// thread, which keeps the connections. `None` elsewhere.
+    frame_read: Option<flint_runtime::pad_read::FrameRead>,
     /// A script's `rumble()`s playing now, through `gilrs` (#748).
     pad_rumble: flint_runtime::PadRumble,
     /// A subsystem holds the pads (`subsystem::Pads::take`): the frame skips

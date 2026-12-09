@@ -131,6 +131,14 @@ pub mod codes {
     /// light still lights.
     pub const SHADOW_CAP: &str = "shadow-cap";
 
+    /// A clip two clip kinds know on one entity (a flipbook and a property
+    /// clip of one name on a sprite): the entity plays one, the kind its
+    /// shape says. Found while the game runs (#1671).
+    pub const SHARED_CLIP: &str = "shared-clip";
+    /// `animator.layers` on an entity whose clip is of a kind that composes
+    /// none (a flipbook's): the base clip plays alone (#1671).
+    pub const LAYERS_NOT_COMPOSED: &str = "layers-not-composed";
+
     // What `flint check` adds (#687): the project around the scene.
 
     /// A file a scene, prefab, effect, glyph set, style or script names by
@@ -236,6 +244,13 @@ pub mod codes {
     pub const UNKNOWN_CALLBACK: &str = "unknown-callback";
     /// A callback defined with a parameter count the engine does not call.
     pub const CALLBACK_ARITY: &str = "callback-arity";
+    /// A mixer bus named where the scene has none (#2078): an
+    /// `audio_source.bus`, or a script's literal, that is no bus of the
+    /// project's or the scene's `[audio.buses]`. A warning: a sound plays on
+    /// sfx, a volume changes nothing, and a game's own code may declare it.
+    pub const UNKNOWN_BUS: &str = "unknown-bus";
+    /// A scene's `[audio.buses]` the mixer can't make (#2078).
+    pub const BAD_BUSES: &str = "bad-buses";
     /// `import "name"` names no module the project's search finds.
     pub const MISSING_MODULE: &str = "missing-module";
     /// A call of a function the API marks deprecated (ADR 0116 decision 3).
@@ -508,6 +523,16 @@ pub mod codes {
             "a callback with a parameter count the engine does not call it with",
         ),
         (
+            UNKNOWN_BUS,
+            Severity::Warning,
+            "a mixer bus named by an `audio_source` or a script that the scene has not",
+        ),
+        (
+            BAD_BUSES,
+            Severity::Error,
+            "a scene's `[audio.buses]` the mixer can't make",
+        ),
+        (
             MISSING_MODULE,
             Severity::Error,
             "an import names a module the project's search does not find",
@@ -551,6 +576,16 @@ pub mod codes {
             SHADOW_CAP,
             Severity::Warning,
             "a light's cast_shadows the renderer can't honour; it lights without",
+        ),
+        (
+            SHARED_CLIP,
+            Severity::Warning,
+            "a clip two clip kinds know on one entity, which plays one of them",
+        ),
+        (
+            LAYERS_NOT_COMPOSED,
+            Severity::Warning,
+            "an animator's layers on a clip of a kind that composes none",
         ),
     ];
 }

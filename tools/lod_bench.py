@@ -11,6 +11,11 @@ lines for each case; `shots` writes `build/lod_bench/<track>_<case>_<n>.png`.
 The clock steps exactly 1/60 s a frame (`--frame-step`), so both cases see
 the same race and the screenshots line up frame for frame.
 
+Neither case is heard. `run` passes `--mute`: the main track is silent and
+every sound still plays, so a frame costs what it would in a race (Flint
+#2071). `shots` needs no flag, because a `--frame-step` run mixes on the game
+clock with no device at all (Flint #2067).
+
 "Full" holds every model at its first level with FLINT_LOD_SCALE=1000 (each
 level's switch distance times 1000). Draw distances are not scaled, so pass
 FLINT_DRAW_DISTANCE_SCALE too to drop those (the dressing writes none).
@@ -74,7 +79,7 @@ def play(track, case, secs):
     env = dict(os.environ, FLINT_VSYNC="0", **CASES[case])
     args = [PLAYER, str(scene_path(track)), "--schemas", "engine/schemas", "--schemas", "schemas",
             "--width", "1600", "--height", "900", "--msaa", "4", "--exit-after", str(secs),
-            "--sfx-volume", "0", "--music-volume", "0", "--perf"]
+            "--mute", "--perf"]
     p = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, errors="replace")
     lines = [ln for ln in (p.stdout + p.stderr).splitlines() if "[perf]" in ln or "perf " in ln[:12]]
     return lines
@@ -86,8 +91,7 @@ def shoot(track, case, at):
     env = dict(os.environ, FLINT_VSYNC="0", **CASES[case])
     args = [PLAYER, str(scene_path(track)), "--schemas", "engine/schemas", "--schemas", "schemas",
             "--width", "1600", "--height", "900", "--msaa", "4", "--frame-step", f"{STEP:.6f}",
-            "--screenshot", str(out), "--screenshot-at", str(at), "--exit-after", str(at + 0.1),
-            "--sfx-volume", "0", "--music-volume", "0"]
+            "--screenshot", str(out), "--screenshot-at", str(at), "--exit-after", str(at + 0.1)]
     subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, errors="replace")
     return out
 

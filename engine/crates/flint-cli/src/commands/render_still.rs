@@ -158,11 +158,17 @@ pub(super) fn render_still(
         RendererConfig {
             show_grid: !args.camera.no_grid,
             sample_count: args.shading.msaa,
-            // The run's packages' render features (ADR 0141, #1736)
-            features: flint_package::render::RenderFeatures::from_points(crate::points(), "render"),
+            // The run's packages' render features (ADR 0141, #1736), of
+            // those the project's `[packages]` lets in (#1801)
+            features: flint_package::render::RenderFeatures::from_points(
+                crate::points(),
+                "render",
+                packages.as_ref(),
+            ),
             composer: flint_package::render::RenderFeatures::composer_from_points(
                 crate::points(),
                 "render",
+                packages.as_ref(),
             ),
             // The scene's binding hands it its styles (`bind_scene`), the
             // run's style packages' among them (#1915)
@@ -279,7 +285,7 @@ pub(super) fn render_still(
 
     // The debug view's lines, made from the posed world (#1770)
     if let Some(debug_view) = debug_view.as_mut() {
-        debug_view.draw(&mut world, &config);
+        debug_view.draw(&mut world, &config, &camera);
     }
     let view_lines = debug_view
         .as_ref()

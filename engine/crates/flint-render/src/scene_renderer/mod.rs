@@ -42,6 +42,7 @@ pub(crate) use features::{CoreCx, EntitySink, ItemSink};
 pub(crate) use fog_veil::{FOG_VEIL_BLEND, FOG_VEIL_FORMAT};
 pub use frame::{DrawControls, DrawLimit, FrameInputs, SteppedPass, View2d};
 pub(crate) use helpers::mat4_inv_transpose;
+pub(crate) use overdraw::TwinPick;
 use post::next_post_config_generation;
 use render_passes::RenderPhase;
 pub use splines::{
@@ -1137,9 +1138,9 @@ impl SceneRenderer {
                         ray_scene.add(id, mesh.clone(), model_matrix);
                     }
 
-                    // A skinned model is a render feature's to draw (rig's,
-                    // #1744): the core draws none
-                    if self.mesh_cache.contains_skinned(asset_name) {
+                    // A model a render feature holds is its to draw (a
+                    // skinned one, rig's, #1744, #1843): the core draws none
+                    if self.features.holds_model(asset_name) {
                         continue;
                     }
 
