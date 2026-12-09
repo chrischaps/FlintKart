@@ -78,9 +78,9 @@ fn on_update() {
         let display = get_field(me, "race_state", "countdown_display");
         if display != prev_countdown {
             if display == "3" || display == "2" || display == "1" {
-                play_sound("audio/countdown_beep.ogg", 0.7);
+                play_sound("audio/countdown_beep.ogg", #{ volume: 0.7, bus: "calls" });
             } else if display == "GO!" {
-                play_sound("audio/countdown_go.ogg", 0.85);
+                play_sound("audio/countdown_go.ogg", #{ volume: 0.85, bus: "calls" });
             }
             prev_countdown = display;
         }
@@ -387,7 +387,7 @@ fn update_kart_progress(manager, kart_id, track_id, dt, total_karts) {
 
         // Lap complete sound + celebration burst (player kart only)
         if !has_component(kart_id, "ai_input") {
-            play_sound("audio/lap_complete.ogg", 0.7);
+            play_sound("audio/lap_complete.ogg", #{ volume: 0.7, bus: "calls" });
 
             // Particle burst from all emitters for celebration
             let burst_names = ["fx_exhaust", "fx_dust_rl", "fx_dust_rr", "fx_sparks", "fx_boost", "fx_drift_sparks_l", "fx_drift_sparks_r"];
@@ -427,7 +427,7 @@ fn update_kart_progress(manager, kart_id, track_id, dt, total_karts) {
                 set_field(manager, "race_state", "finishing_timer", grace_period(total_laps, race_time));
                 set_field(manager, "race_state", "finish_elapsed", 0.0);
                 save_records(manager, get_field(kart_id, "race_progress", "best_lap"), race_time);
-                play_sound("audio/race_finish.ogg", 0.85);
+                play_sound("audio/race_finish.ogg", #{ volume: 0.85, bus: "calls" });
 
                 // Disable only the player's input — AI keeps racing
                 set_field(kart_id, "kart_state", "input_enabled", false);

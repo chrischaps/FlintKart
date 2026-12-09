@@ -40,6 +40,14 @@ let smooth_rpm = 0.0;
 // Rev limiter phase (sawtooth oscillation when pinned in red zone)
 let limiter_phase = 0.0;
 
+// AI on the grid (FlintKart #79): rivals idle under the player's engine
+// rather than standing silent, then come up to full over the start, so
+// lights out isn't five engines arriving in one frame. Measured with
+// audio_level().peak on a full grid (see the PR).
+let GRID_RIVAL_GAIN = 0.12;
+let RIVAL_RAMP = 2.5;        // seconds from the grid's level to full after GO
+let rival_gain = 0.12;
+
 // AI: Doppler factor and pass-by detection
 let doppler = 1.0;
 let prev_radial = 0.0;
@@ -114,12 +122,13 @@ fn on_update() {
         race_state = get_field(race_mgr, "race_state", "state");
     }
 
-    if race_state == "countdown" && !is_player {
-        // AI engines silent during countdown — prevents 6x volume clipping
-        if id_engine_idle >= 0 { set_field(id_engine_idle, "audio_source", "volume", 0.0); }
-        if id_engine_mid >= 0 { set_field(id_engine_mid, "audio_source", "volume", 0.0); }
-        if id_engine_high >= 0 { set_field(id_engine_high, "audio_source", "volume", 0.0); }
-        return;
+    // Rivals: the grid's level through the countdown, then up to full
+    if !is_player {
+        if race_state == "countdown" {
+            rival_gain = GRID_RIVAL_GAIN;
+        } else {
+            rival_gain = clamp(rival_gain + dt * (1.0 - GRID_RIVAL_GAIN) / RIVAL_RAMP, 0.0, 1.0);
+        }
     }
 
     // ── Read drift state ──
@@ -197,7 +206,7 @@ fn on_update() {
                 if prev_radial < 0.0 && radial >= 0.0 && dist < 7.0 && rel_speed > 4.0 && passby_cooldown <= 0.0 {
                     let pv = clamp(rel_speed / 18.0, 0.35, 1.0) * 0.55;
                     play_sound_at("audio/ai_passby.ogg", mp["x"], mp["y"], mp["z"],
-                        #{ volume: pv, pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0 });
+                        #{ volume: pv, pitch: 0.9 + clamp(rel_speed, 0.0, 25.0) * 0.008, min_distance: 2.0, max_distance: 30.0, bus: "world" });
                     passby_cooldown = 1.5;
                 }
                 prev_radial = radial;
@@ -211,9 +220,10 @@ fn on_update() {
     let mid_vol = smoothstep(0.20, 0.45, rpm) * (1.0 - smoothstep(0.55, 0.75, rpm));
     let high_vol = smoothstep(0.55, 0.75, rpm);
 
-    idle_vol = idle_vol * 0.55;
-    mid_vol = mid_vol * 0.6;
-    high_vol = high_vol * 0.65;
+    let gain = if is_player { 1.0 } else { rival_gain };
+    idle_vol = idle_vol * 0.55 * gain;
+    mid_vol = mid_vol * 0.6 * gain;
+    high_vol = high_vol * 0.65 * gain;
 
     // One firing pitch for all layers: 45 Hz at rest to 180 Hz flat out
     let fire_hz = 45.0 * exp(rpm * 1.3862944) * doppler;

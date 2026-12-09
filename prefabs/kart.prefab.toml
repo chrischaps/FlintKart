@@ -272,6 +272,8 @@ source = "engine_audio.rhai"
 
 
 # ── Engine sound layers (spatial, looping, parented to kart) ──
+# On the scene's `world` bus (FlintKart #79), which every scene using this
+# prefab declares: muffled with speed, faded out under the pause card.
 
 [entities.engine_idle]
 parent = "kart"
@@ -279,10 +281,14 @@ parent = "kart"
 position = [0, 0.3, 0]
 [entities.engine_idle.audio_source]
 file = "audio/engine_idle.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
-volume = 0.6
+# Starts silent, as the other two layers do: engine_audio.rhai sets every
+# layer from the first frame. At 0.6 here, all six karts' idles sounded
+# together for the scene's first 20 ms, at full scale on The Crossroads (#79).
+volume = 0.0
 pitch = 1.0
 min_distance = 2.0
 max_distance = 40.0
@@ -293,6 +299,7 @@ parent = "kart"
 position = [0, 0.3, 0]
 [entities.engine_mid.audio_source]
 file = "audio/engine_mid.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true
@@ -307,6 +314,7 @@ parent = "kart"
 position = [0, 0.3, 0]
 [entities.engine_high.audio_source]
 file = "audio/engine_high.ogg"
+bus = "world"
 spatial = true
 loop = true
 autoplay = true

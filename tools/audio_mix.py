@@ -27,6 +27,10 @@ import soundfile as sf
 from audio_synth import AUDIO_DIR, loudest_window_rms, whole_rms
 
 # (file, group, volume at full intensity, where the number lives)
+# Buses (#79): the engine, surface, ambience and impact groups play on the
+# race scenes' `world` bus, with ai_passby and rivals' drift boosts; music on
+# `music`; the race group on `calls`, which the world ducks under; reward
+# cues and ui on `sfx`. Volumes here are each sound's own, under its bus's.
 MIX_TABLE = [
     ("race_music.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING"),
     ("race_music_mountain.ogg", "music", 0.45, "race_manager MUSIC_VOL_RACING"),
