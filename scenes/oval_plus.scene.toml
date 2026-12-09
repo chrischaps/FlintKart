@@ -481,6 +481,8 @@ spline_t = 0.90
 lane = 3.0
 
 # ── Projectile Pool (6 entities, start inactive at y=-100) ──
+# Each hums in flight (item_manager plays and stops its audio_source); Doppler
+# at twice the physical shift, so a shot closing from behind is heard rising.
 
 [entities.proj_1]
 [entities.proj_1.transform]
@@ -489,6 +491,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_1.item_projectile]
 active = false
+[entities.proj_1.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_2]
 [entities.proj_2.transform]
@@ -497,6 +508,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_2.item_projectile]
 active = false
+[entities.proj_2.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_3]
 [entities.proj_3.transform]
@@ -505,6 +525,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_3.item_projectile]
 active = false
+[entities.proj_3.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_4]
 [entities.proj_4.transform]
@@ -513,6 +542,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_4.item_projectile]
 active = false
+[entities.proj_4.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_5]
 [entities.proj_5.transform]
@@ -521,6 +559,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_5.item_projectile]
 active = false
+[entities.proj_5.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 [entities.proj_6]
 [entities.proj_6.transform]
@@ -529,6 +576,15 @@ position = [0, -100, 0]
 asset = "item_projectile"
 [entities.proj_6.item_projectile]
 active = false
+[entities.proj_6.audio_source]
+file = "audio/item_projectile_fly.ogg"
+loop = true
+autoplay = false
+spatial = true
+volume = 0.8
+min_distance = 2.0
+max_distance = 40.0
+doppler = 2.0
 
 # ── Trap Pool (8 entities, start inactive at y=-100) ──
 

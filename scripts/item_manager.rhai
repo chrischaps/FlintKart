@@ -3,6 +3,18 @@
 // Manages item boxes (collection, respawn, animation), projectile + trap pools,
 // item distribution (position-weighted), and hit detection.
 // All logic inlined due to Rhai fn scoping (fn cannot access module-level state).
+//
+// Sound (FlintKart #81): an item is heard where it happens. The player's own
+// kart plays flat and centred, as loud as it always has (the camera rides it);
+// every other kart's sounds hang on that kart (play_sound_on) and fade out by
+// 40 m, so a hit two karts ahead is heard ahead and to its side and one across
+// the track is silent. What happens to a rival (a hit, a sprung trap, a spin,
+// a shield breaking) plays at the player's volume and lets distance quiet it;
+// what a rival does (fires, drops a trap, raises a shield, boosts) plays at
+// half. A shot in flight hums from its own audio_source (each scene's proj_N,
+// item_projectile_fly.ogg, Doppler at 2), started when it is fired and
+// stopped when it hits or runs out, so one coming from behind is heard rising
+// before it lands. Collecting a box stays the player's alone.
 
 let manager_id = -1;
 let track_id = -1;
@@ -310,9 +322,10 @@ fn on_update() {
             p_life = p_life - dt;
 
             if p_life <= 0.0 {
-                // Deactivate
+                // Deactivate: far off by now, so the hum fades rather than cuts
                 set_field(proj_id, "item_projectile", "active", false);
                 set_position(proj_id, 0.0, -100.0, 0.0);
+                stop_audio(proj_id, 0.25);
             } else {
                 set_field(proj_id, "item_projectile", "lifetime", p_life);
 
@@ -343,15 +356,16 @@ fn on_update() {
                         let h_dist_sq = hdx * hdx + hdz * hdz + hdy * hdy;
 
                         if h_dist_sq < proj_radius * proj_radius {
-                            // HIT!
+                            // HIT! Heard at the kart it struck, before
+                            // apply_hit's spin or shield break
                             fire_event_data("item_hit", #{ kart: kart_id, item: "projectile", x: new_x, y: ppos["y"], z: new_z });
+                            kart_sound(kart_id, "audio/item_projectile_hit.ogg", 0.6, 0.6);
                             apply_hit(kart_id);
-                            // Deactivate projectile
+                            // Deactivate projectile, and its hum
                             set_field(proj_id, "item_projectile", "active", false);
                             set_position(proj_id, 0.0, -100.0, 0.0);
-
-                            // Sound
-                            play_sound("audio/item_projectile_hit.ogg", 0.6);
+                            stop_audio(proj_id, 0.05);
+                            break;   // one shot, one kart
                         }
                     }
                     hi += 1;
@@ -416,11 +430,11 @@ fn on_update() {
                         if t_dist_sq < trap_radius * trap_radius {
                             // TRIGGERED!
                             fire_event_data("item_hit", #{ kart: kart_id, item: "trap", x: tpos["x"], y: tpos["y"], z: tpos["z"] });
+                            kart_sound(kart_id, "audio/item_trap_trigger.ogg", 0.6, 0.6);
                             apply_hit(kart_id);
                             set_field(trap_id, "item_trap", "active", false);
                             set_position(trap_id, 0.0, -100.0, 0.0);
-
-                            play_sound("audio/item_trap_trigger.ogg", 0.6);
+                            break;   // one trap, one kart
                         }
                     }
                     ci += 1;
@@ -438,16 +452,12 @@ fn activate_item(kart_id, item_type) {
         // Instant speed boost
         set_field(kart_id, "item_holder", "item_boost_active", true);
         set_field(kart_id, "item_holder", "item_boost_timer", 2.0);
-        if !has_component(kart_id, "ai_input") {
-            play_sound("audio/boost_whoosh.ogg", 0.55);
-        }
+        kart_sound(kart_id, "audio/boost_whoosh.ogg", 0.55, 0.28);
     } else if item_type == "shield" {
         // Protective shield
         set_field(kart_id, "item_holder", "shield_active", true);
         set_field(kart_id, "item_holder", "shield_timer", 8.0);
-        if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_shield_activate.ogg", 0.5);
-        }
+        kart_sound(kart_id, "audio/item_shield_activate.ogg", 0.5, 0.25);
     } else if item_type == "projectile" {
         // Fire forward projectile from pool
         let fwd_x = get_field(kart_id, "kart_state", "forward_x");
@@ -465,22 +475,25 @@ fn activate_item(kart_id, item_type) {
                 // Claim this projectile
                 set_field(proj_id, "item_projectile", "active", true);
                 set_field(proj_id, "item_projectile", "owner_kart", entity_name(kart_id));
-                set_field(proj_id, "item_projectile", "dir_x", -fwd_x);
-                set_field(proj_id, "item_projectile", "dir_z", -fwd_z);
+                // kart_state.forward is the nose (kart_controller writes
+                // forward_from_yaw(yaw), the way it drives; kart_fx and
+                // ai_driver's aim read it so). It was negated here, so a
+                // shot left by the tail and a trap fell under the nose (#81).
+                set_field(proj_id, "item_projectile", "dir_x", fwd_x);
+                set_field(proj_id, "item_projectile", "dir_z", fwd_z);
                 set_field(proj_id, "item_projectile", "lifetime", 5.0);
 
                 // Position slightly ahead of kart
-                let spawn_x = kpos["x"] - fwd_x * 2.0;
-                let spawn_z = kpos["z"] - fwd_z * 2.0;
+                let spawn_x = kpos["x"] + fwd_x * 2.0;
+                let spawn_z = kpos["z"] + fwd_z * 2.0;
                 set_position(proj_id, spawn_x, kpos["y"] + 0.5, spawn_z);
+                play_audio(proj_id);   // its hum, until a hit or it runs out
                 found = true;
             }
             fi += 1;
         }
 
-        if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_projectile_fire.ogg", 0.5);
-        }
+        kart_sound(kart_id, "audio/item_projectile_fire.ogg", 0.5, 0.25);
     } else if item_type == "trap" {
         // Drop trap behind kart
         let fwd_x = get_field(kart_id, "kart_state", "forward_x");
@@ -501,17 +514,15 @@ fn activate_item(kart_id, item_type) {
                 set_field(trap_id, "item_trap", "lifetime", 30.0);
 
                 // Position behind kart
-                let spawn_x = kpos["x"] + fwd_x * 2.5;
-                let spawn_z = kpos["z"] + fwd_z * 2.5;
+                let spawn_x = kpos["x"] - fwd_x * 2.5;
+                let spawn_z = kpos["z"] - fwd_z * 2.5;
                 set_position(trap_id, spawn_x, kpos["y"] + 0.3, spawn_z);
                 found = true;
             }
             fi += 1;
         }
 
-        if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_trap_drop.ogg", 0.45);
-        }
+        kart_sound(kart_id, "audio/item_trap_drop.ogg", 0.45, 0.23);
     }
 }
 
@@ -526,9 +537,7 @@ fn apply_hit(kart_id) {
         set_field(kart_id, "item_holder", "shield_timer", 0.0);
         let kp = get_position(kart_id);
         fire_event_data("shield_break", #{ kart: kart_id, x: kp["x"], y: kp["y"], z: kp["z"] });
-        if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_shield_break.ogg", 0.55);
-        }
+        kart_sound(kart_id, "audio/item_shield_break.ogg", 0.55, 0.55);
         return;
     }
 
@@ -558,7 +567,18 @@ fn apply_hit(kart_id) {
         set_field(kart_id, "drift_state", "boost_speed_bonus", 0.0);
     }
 
-    if !has_component(kart_id, "ai_input") {
-        play_sound("audio/item_spinout.ogg", 0.6);
+    kart_sound(kart_id, "audio/item_spinout.ogg", 0.6, 0.6);
+}
+
+// ── Helper: an item sound at a kart ──
+// The player's kart (no ai_input): flat and centred at `volume`, as before.
+// A rival's: hung on its kart at `rival_volume`, following it as it spins,
+// full within 3 m and gone by 40 m, a touch of pitch so six aren't one.
+fn kart_sound(kart_id, file, volume, rival_volume) {
+    if has_component(kart_id, "ai_input") {
+        play_sound_on(kart_id, file, #{ volume: rival_volume, pitch: random_range(0.96, 1.04),
+            min_distance: 3.0, max_distance: 40.0 });
+    } else {
+        play_sound(file, volume);
     }
 }
