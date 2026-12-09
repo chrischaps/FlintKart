@@ -15,7 +15,10 @@
 //
 // Mix: player sounds play flat (no spatial falloff, it is always near the
 // camera); other karts' sounds play at their position. Volumes are the mix
-// table in tools/audio_mix.py.
+// table in tools/audio_mix.py. Buses (#79): the world's sounds (impacts,
+// rivals' boosts) go through emit() onto `world`; the cues told to the
+// player (drift tiers, their own boost, a place gained, the final lap) stay
+// on sfx, clear at any speed.
 
 let player = -1;
 let karts = [];
@@ -217,7 +220,7 @@ fn on_update() {
                     emit(false, "audio/drift_boost_" + t.tier + ".ogg", 0.2 + 0.05 * t.tier, 1.0, t);
                 }
             } else if t.kind == "final_lap" && mine {
-                play_sound("audio/final_lap.ogg", 0.75);
+                play_sound("audio/final_lap.ogg", #{ volume: 0.75, bus: "calls" });
             }
         }
         pi += 1;
@@ -233,12 +236,14 @@ fn on_update() {
     }
 }
 
-// Play a one-shot: flat for the player's own kart, at the event's position
-// for anyone else (their sounds fall off with distance).
+// Play a one-shot of the world (a bump, a wall, a landing, a rival's boost):
+// flat for the player's own kart, at the event's position for anyone else
+// (their sounds fall off with distance). On the scene's `world` bus (#79),
+// so it muffles with speed and is silent under the pause card.
 fn emit(mine, file, volume, pitch, t) {
     if mine {
-        play_sound(file, volume, pitch);
+        play_sound(file, #{ volume: volume, pitch: pitch, bus: "world" });
     } else {
-        play_sound_at(file, t.x, t.y, t.z, #{ volume: volume, pitch: pitch, min_distance: 3.0, max_distance: 45.0 });
+        play_sound_at(file, t.x, t.y, t.z, #{ volume: volume, pitch: pitch, min_distance: 3.0, max_distance: 45.0, bus: "world" });
     }
 }

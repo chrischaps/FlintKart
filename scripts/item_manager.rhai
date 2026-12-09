@@ -351,7 +351,7 @@ fn on_update() {
                             set_position(proj_id, 0.0, -100.0, 0.0);
 
                             // Sound
-                            play_sound("audio/item_projectile_hit.ogg", 0.6);
+                            play_sound("audio/item_projectile_hit.ogg", #{ volume: 0.6, bus: "world" });
                         }
                     }
                     hi += 1;
@@ -420,7 +420,7 @@ fn on_update() {
                             set_field(trap_id, "item_trap", "active", false);
                             set_position(trap_id, 0.0, -100.0, 0.0);
 
-                            play_sound("audio/item_trap_trigger.ogg", 0.6);
+                            play_sound("audio/item_trap_trigger.ogg", #{ volume: 0.6, bus: "world" });
                         }
                     }
                     ci += 1;
@@ -510,7 +510,7 @@ fn activate_item(kart_id, item_type) {
         }
 
         if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_trap_drop.ogg", 0.45);
+            play_sound("audio/item_trap_drop.ogg", #{ volume: 0.45, bus: "world" });
         }
     }
 }
@@ -527,7 +527,7 @@ fn apply_hit(kart_id) {
         let kp = get_position(kart_id);
         fire_event_data("shield_break", #{ kart: kart_id, x: kp["x"], y: kp["y"], z: kp["z"] });
         if !has_component(kart_id, "ai_input") {
-            play_sound("audio/item_shield_break.ogg", 0.55);
+            play_sound("audio/item_shield_break.ogg", #{ volume: 0.55, bus: "world" });
         }
         return;
     }
@@ -559,6 +559,6 @@ fn apply_hit(kart_id) {
     }
 
     if !has_component(kart_id, "ai_input") {
-        play_sound("audio/item_spinout.ogg", 0.6);
+        play_sound("audio/item_spinout.ogg", #{ volume: 0.6, bus: "world" });
     }
 }
